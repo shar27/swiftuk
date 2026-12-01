@@ -9,7 +9,6 @@ import Services from "../components/Sections/Services";
 import Reviews from "../components/Sections/Reviews";
 import Contact from "../components/Sections/Contact";
 import Footer from "../components/Sections/Footer";
-import Badges from "../components/Sections/Badges";
 import MobileStickyCTA from "../components/Elements/MobileCta";
 
 
@@ -61,7 +60,6 @@ export default function Landing() {
         )}
       </FloatWrapper>
      
-      <Badges/>
    
       <Services />
       <Projects/>
