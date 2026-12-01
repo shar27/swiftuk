@@ -6,7 +6,6 @@ import TopNavbar from "../components/Nav/TopNavbar";
 import CommercialHeader from '../components/Sections/Commercial/CommercialHeader'
 import Contact from "../components/Sections/Contact";
 import Footer from "../components/Sections/Footer";
-import WhatsApp from '../assets/img/whatsapp-business-icon.jpeg';
 
 export default function Landing() {
   const [showArrow, setShowArrow] = useState(false);
@@ -34,9 +33,6 @@ export default function Landing() {
       <TopNavbar />
       <CommercialHeader />
       <FloatWrapper>
-        <a href="https://wa.me/447907772626">
-          <Img src={WhatsApp} alt="WhatsApp" />
-        </a>
         {showArrow && (
           <ArrowButton onClick={scrollToTop}>
             <svg

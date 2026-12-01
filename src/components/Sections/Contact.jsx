@@ -3,7 +3,6 @@ import emailjs from "@emailjs/browser";
 import styled from "styled-components";
 import ReCAPTCHA from "react-google-recaptcha";
 import ThankYou from "../../screens/ThankYou";
-import WhatsappIcon from "../Elements/WhatsappIcon";
 
 export default function Contact() {
   const [message, setMessage] = useState("");
@@ -121,7 +120,7 @@ export default function Contact() {
                 </select>
 
                 <label className="font13">
-                  Have you sent us photos on WhatsApp or Email?
+                  Have you sent us photos by Email?
                 </label>
                 <select
                   required

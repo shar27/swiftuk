@@ -10,7 +10,6 @@ import Reviews from "../components/Sections/Reviews";
 import Contact from "../components/Sections/Contact";
 import Footer from "../components/Sections/Footer";
 import Badges from "../components/Sections/Badges";
-import WhatsappIcon from '../components/Elements/WhatsappIcon'
 import MobileStickyCTA from "../components/Elements/MobileCta";
 
 
@@ -41,7 +40,6 @@ export default function Landing() {
       <Header />
       <FloatWrapper>
      
-         <WhatsappIcon/>
      
         {showArrow && (
           <ArrowButton onClick={scrollToTop}>

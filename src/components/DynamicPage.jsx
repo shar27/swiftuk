@@ -6,7 +6,6 @@ import Footer from '../components/Sections/Footer'
 import Contact from './Sections/Contact';
 import DynamicHero from './Sections/DynamicHero';
 import styled from 'styled-components';
-import WhatsApp from '../assets/img/whatsapp-business-icon.jpeg'
 
 const DynamicPage = () => {
 
@@ -43,9 +42,6 @@ const DynamicPage = () => {
     paragraph={`Welcome to ${heading} we are a property maintenance company, call today for a free quote`} />
     </HeroWrapper>
     <FloatWrapper>
-        <a href="https://wa.me/447907772626">
-          <Img src={WhatsApp} alt="WhatsApp" />
-        </a>
         {showArrow && (
           <ArrowButton onClick={scrollToTop}>
             <svg
