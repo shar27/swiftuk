@@ -202,7 +202,7 @@ home += header("index.html") + f'''
 </div></section>
 
 <div class="strip"><div class="wrap"><ul>
-<li>{I["check"]}Every finding numbered</li><li>{I["clock"]}Photo for every issue</li><li>{I["pin"]}Covering the UK</li><li>{I["shield"]}Open 8am&ndash;8pm, 7 days</li></ul></div></div>
+<li>{I["check"]}Every finding numbered</li><li>{I["clock"]}Photo for every issue</li><li>{I["shield"]}Fully insured</li><li>{I["pin"]}Covering the UK</li></ul></div></div>
 <!-- proof slot: reviews / client names go here once the Swift UK merge is done -->
 
 <section class="section" id="inspections"><div class="wrap">
