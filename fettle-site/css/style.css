@@ -174,7 +174,7 @@ footer.site a{color:#fff;text-decoration:none}
 footer.site .brand{color:#fff;--gap:#071228}footer.site .brand small{color:var(--accent)}
 .foot-grid{display:grid;gap:2rem;margin-bottom:2.2rem}
 @media(min-width:800px){.foot-grid{grid-template-columns:1.4fr 1fr 1fr 1fr}}
-footer h4{margin:0 0 .8rem;color:#fff;font:700 .8rem var(--sans);letter-spacing:.14em;text-transform:uppercase}
+footer .fh{margin:0 0 .8rem;color:#fff;font:700 .8rem var(--sans);letter-spacing:.14em;text-transform:uppercase}
 footer ul{list-style:none;margin:0;padding:0;display:grid;gap:.5rem}
 .legal{border-top:1px solid rgba(255,255,255,.14);padding-top:1.4rem;font-size:.85rem;display:flex;flex-wrap:wrap;gap:.5rem 1.5rem;justify-content:space-between}
 .legal button{background:none;border:0;color:#fff;font:inherit;text-decoration:underline;cursor:pointer;padding:0}

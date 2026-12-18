@@ -81,11 +81,11 @@ def head(title, desc, path, schema=None, extra=""):
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{html.escape(title)}</title>
 <meta name="description" content="{html.escape(desc)}">
-<link rel="canonical" href="{SITE}/{path}">
+<link rel="canonical" href="{SITE}/{clean(path)}">
 <meta name="theme-color" content="#0B1B3A">
 <meta property="og:type" content="website"><meta property="og:site_name" content="Property Inspections UK">
 <meta property="og:title" content="{html.escape(title)}"><meta property="og:description" content="{html.escape(desc)}">
-<meta property="og:url" content="{SITE}/{path}"><meta property="og:image" content="{SITE}/img/og.png">
+<meta property="og:url" content="{SITE}/{clean(path)}"><meta property="og:image" content="{SITE}/img/og.png">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="img/favicon.svg" type="image/svg+xml"><link rel="icon" href="img/icon-192.png" sizes="192x192" type="image/png"><link rel="shortcut icon" href="/favicon.ico">
 <link rel="apple-touch-icon" href="img/apple-touch-icon.png">
@@ -113,9 +113,9 @@ def footer():
 <footer class="site"><div class="wrap">
 <div class="foot-grid">
 <div>{BRAND}<p style="margin-top:1rem;max-width:34ch">Property inspection reports, repairs and maintenance for letting agents, solicitors, landlords and businesses across the UK.</p></div>
-<div><h4>Services</h4><ul><li><a href="property-inspection-reports.html">Property inspection reports</a></li><li><a href="inspection-reports-for-letting-agents.html">For letting agents</a></li><li><a href="inspection-reports-for-solicitors.html">For solicitors</a></li><li><a href="index.html#services">Repairs &amp; maintenance</a></li><li><a href="landlords.html">Landlords &amp; guaranteed rent</a></li><li><a href="commercial.html">Commercial</a></li></ul></div>
-<div><h4>Company</h4><ul><li><a href="index.html#how">How it works</a></li><li><a href="index.html#work">Recent work</a></li><li><a href="areas/">Areas we cover</a></li><li><a href="index.html#faq">FAQs</a></li></ul></div>
-<div><h4>Contact</h4><ul><li><a href="tel:{TEL}">{PHONE}</a></li><li><a href="mailto:{EMAIL}">{EMAIL}</a></li><li>Open 8am–8pm, 7 days</li></ul></div>
+<div><p class="fh">Services</p><ul><li><a href="property-inspection-reports.html">Property inspection reports</a></li><li><a href="inspection-reports-for-letting-agents.html">For letting agents</a></li><li><a href="inspection-reports-for-solicitors.html">For solicitors</a></li><li><a href="index.html#services">Repairs &amp; maintenance</a></li><li><a href="landlords.html">Landlords &amp; guaranteed rent</a></li><li><a href="commercial.html">Commercial</a></li></ul></div>
+<div><p class="fh">Company</p><ul><li><a href="index.html#how">How it works</a></li><li><a href="index.html#work">Recent work</a></li><li><a href="areas/">Areas we cover</a></li><li><a href="index.html#faq">FAQs</a></li></ul></div>
+<div><p class="fh">Contact</p><ul><li><a href="tel:{TEL}">{PHONE}</a></li><li><a href="mailto:{EMAIL}">{EMAIL}</a></li><li>Open 8am–8pm, 7 days</li></ul></div>
 </div>
 <div class="legal"><span>© <span id="year">2026</span> Property Inspections UK. All rights reserved.</span><span><a href="privacy.html">Privacy &amp; cookies</a> · <button type="button" data-cookie-settings>Cookie settings</button></span></div>
 </div></footer>
@@ -154,8 +154,18 @@ def smart(page):
 def landmarks(page):
     return re.sub(r'<p class="crumbs">(.*?)</p>', r'<nav class="crumbs" aria-label="Breadcrumb">\1</nav>', page)
 
+def clean(path):
+    """Public URL for a generated file: Cloudflare serves foo.html at /foo and index.html at /, and redirects the .html form,
+    so canonicals, links and the sitemap must use the clean form or Google sees a redirect on every page."""
+    path = re.sub(r"(^|/)index\.html$", r"\1", path)
+    return re.sub(r"\.html$", "", path)
+
+def clean_links(page):
+    return re.sub(r'href="(?:\.\./)*([A-Za-z0-9-]+)\.html(#[^"]*)?"',
+                  lambda m: 'href="/' + ("" if m.group(1) == "index" else m.group(1)) + (m.group(2) or "") + '"', page)
+
 def write(name, content):
-    if name.endswith(".html"): content = landmarks(smart(content))
+    if name.endswith(".html"): content = landmarks(smart(clean_links(content)))
     with open(os.path.join(OUT, name), "w") as f: f.write(content)
 
 # ---------------------------------------------------------------- HOME
@@ -301,7 +311,7 @@ def inspect_page(fname, title, desc, crumb, eyebrow, h1, lead, split_eyebrow, sp
     faq_html = "".join(f"<details><summary>{html.escape(q)}</summary><p>{html.escape(a)}</p></details>" for q, a in faq)
     schema = [SCHEMA_BIZ,
       {"@context": "https://schema.org", "@type": "Service", "serviceType": "Property inspection report", "name": svc_name,
-       "provider": {"@id": SITE + "/#business"}, "areaServed": {"@type": "Country", "name": "United Kingdom"}, "url": f"{SITE}/{fname}"},
+       "provider": {"@id": SITE + "/#business"}, "areaServed": {"@type": "Country", "name": "United Kingdom"}, "url": f"{SITE}/{clean(fname)}"},
       {"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": q, "acceptedAnswer": {"@type": "Answer", "text": a}} for q, a in faq]}]
     bl = "".join(f"<li>{I['check']}<span>{b}</span></li>" for b in bullets)
     pg = head(title, desc, fname, schema) + header(fname) + f"""
@@ -331,7 +341,7 @@ COMMON_FAQ = [("Is the report a survey or valuation?", "No. It is a factual reco
               ("Can you carry out any repairs we find?", "Yes. We are a property maintenance firm, so we can quote the repairs from the same findings, or you can use your own contractors.")]
 
 inspect_page("property-inspection-reports.html", "Property Inspection Reports UK | Book a Report",
-  "Photo-led property inspection reports for letting agents and solicitors across the UK. Every issue numbered, photographed and described. Book online or call 0333 360 6113.",
+  "Photo-led property inspection reports for letting agents and solicitors across the UK. Every issue numbered, photographed and described. Call 0333 360 6113.",
   "Inspection reports", "Property inspection reports", "Book your next property inspection report.",
   "Clear, photographed findings on the condition of a property, for letting agents and solicitors across the UK.",
   "A report you can act on", "Every issue photographed, numbered and described.",
@@ -343,8 +353,8 @@ inspect_page("property-inspection-reports.html", "Property Inspection Reports UK
 <article class="card"><div class="ico">{I["building"]}</div><h3>Solicitors</h3><p>Factual, photographed reports on a client's property, including for Court of Protection matters.</p><p style="margin-top:.8rem"><a href="inspection-reports-for-solicitors.html"><strong>Reports for solicitors →</strong></a></p></article>
 </div></div></section>""")
 
-inspect_page("inspection-reports-for-letting-agents.html", "Property Inspection Reports for Letting Agents | Property Inspections UK",
-  "Periodic, mid-tenancy and void property inspection reports for letting agents across the UK. Photographed, numbered findings you can forward to landlords. Call 0333 360 6113.",
+inspect_page("inspection-reports-for-letting-agents.html", "Letting Agent Property Inspection Reports | Inspections UK",
+  "Periodic, mid-tenancy and void property inspection reports for letting agents across the UK. Photographed findings to forward to landlords. Call 0333 360 6113.",
   "Letting agents", "For letting agents", "Inspection reports your landlords will actually read.",
   "Periodic, mid-tenancy and void inspections, written up with a photo for every issue so you can send them on as they are.",
   "Built for agents", "Less chasing, clearer reports.",
@@ -353,8 +363,8 @@ inspect_page("inspection-reports-for-letting-agents.html", "Property Inspection 
   COMMON_FAQ + [("Can you inspect several properties for us?", "Yes. Tell us how many properties and where they are, and we will agree a schedule and price with you.")],
   "Property inspection reports for letting agents", "Book your next property inspection report", "Book an inspection for your agency", "Send the address and tenancy details. We will confirm the date and price.", "Property inspection report")
 
-inspect_page("inspection-reports-for-solicitors.html", "Property Inspection Reports for Solicitors | Property Inspections UK",
-  "Factual, photographed property inspection reports for solicitors, including Court of Protection matters, across the UK. Numbered findings, dated and iterated. Call 0333 360 6113.",
+inspect_page("inspection-reports-for-solicitors.html", "Property Inspection Reports for Solicitors | Inspections UK",
+  "Factual, photographed property inspection reports for solicitors, including Court of Protection matters, across the UK. Dated and numbered. Call 0333 360 6113.",
   "Solicitors", "For solicitors", "Property inspection reports for your clients' matters.",
   "Factual, photographed reports on a client's property, including for Court of Protection work, with the date and iteration recorded on every report.",
   "Clear and consistent", "A record that is easy to file and to compare.",
@@ -374,7 +384,11 @@ def join_list(items):
 def city_page(t):
     n, slug = t["name"], t["slug"]; path = f"property-maintenance-{slug}/"; a = t["areas"]
     title = f"Property Maintenance in {n} | Property Inspections UK"
-    desc = f"Property maintenance in {n}: repairs, decorating, cleaning and landlord turnarounds across {a[0]}, {a[1]} and {a[2]}. Free quotes, fully insured. Call {PHONE}."
+    if len(title) > 60: title = f"Property Maintenance in {n} | Inspections UK"
+    desc = ""
+    for k in (3, 2, 1):
+        desc = f"Property maintenance in {n}: repairs, decorating, cleaning and landlord turnarounds across {join_list(a[:k])}. Free quotes. Call {PHONE}."
+        if len(desc) <= 160: break
     faq = [(f"Which parts of {n} do you cover?", f"We cover {n}, including {join_list(a)}, and the surrounding areas. Not sure? Add your postcode to the quote form and we'll confirm."),
            (t["q"], t["a"]),
            (f"How do I get a free quote in {n}?", f"Fill in the quote form on this page or call {PHONE}. Tell us what needs doing; a photo or two helps. Quotes are free and come with no obligation.")]
@@ -441,7 +455,7 @@ write("areas/index.html", rebase(hub))
 
 # ---------------------------------------------------------------- misc
 pages = ["", "property-inspection-reports.html", "inspection-reports-for-letting-agents.html", "inspection-reports-for-solicitors.html", "landlords.html", "commercial.html", "privacy.html", "areas/"] + [f"property-maintenance-{t['slug']}/" for t in TOWNS]
-write("sitemap.xml", '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' + "".join(f"<url><loc>{SITE}/{p}</loc></url>\n" for p in pages) + "</urlset>\n")
-write("robots.txt", f"User-agent: *\nAllow: /\nDisallow: /thank-you.html\nDisallow: /admin\n\nSitemap: {SITE}/sitemap.xml\n")
+write("sitemap.xml", '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' + "".join(f"<url><loc>{SITE}/{clean(p)}</loc></url>\n" for p in pages) + "</urlset>\n")
+write("robots.txt", f"User-agent: *\nAllow: /\nDisallow: /thank-you\nDisallow: /thank-you.html\nDisallow: /admin\n\nSitemap: {SITE}/sitemap.xml\n")
 write("site.webmanifest", json.dumps({"name": "Property Inspections UK", "short_name": "Inspections UK", "start_url": "/", "display": "standalone", "background_color": "#FFF7EC", "theme_color": "#0B1B3A", "icons": [{"src": "img/icon-192.png", "sizes": "192x192", "type": "image/png"}, {"src": "img/icon-512.png", "sizes": "512x512", "type": "image/png"}]}, indent=2))
 print("ok")

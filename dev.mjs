@@ -35,6 +35,7 @@ http.createServer((req, res) => {
   let f = path.normalize(path.join(siteDir, p));
   if (!f.startsWith(siteDir)) { res.writeHead(403).end(); return; }
   if (fs.existsSync(f) && fs.statSync(f).isDirectory()) f = path.join(f, "index.html");
+  if (!fs.existsSync(f) && fs.existsSync(f + ".html")) f += ".html";          // clean URLs, as on Cloudflare: /landlords serves landlords.html
   if (!fs.existsSync(f)) { res.writeHead(404, { "Content-Type": TYPES[".html"] }); res.end(fs.readFileSync(path.join(siteDir, "404.html"))); return; }
   res.writeHead(200, { "Content-Type": TYPES[path.extname(f)] || "application/octet-stream", "Cache-Control": "no-cache" });
   fs.createReadStream(f).pipe(res);

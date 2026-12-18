@@ -74,7 +74,7 @@
         body: JSON.stringify(p)
       }).then(function (r) {
         if (!r.ok) throw new Error(r.status);
-        location.href = "/thank-you.html";
+        location.href = "/thank-you";
       }).catch(function () {
         btn.disabled = false; msg.className = "form-msg err";
         msg.textContent = "That didn’t send. Call 0333 360 6113 or email us instead.";
