@@ -113,7 +113,7 @@ def footer():
 <footer class="site"><div class="wrap">
 <div class="foot-grid">
 <div>{BRAND}<p style="margin-top:1rem;max-width:34ch">Property inspection reports, repairs and maintenance for letting agents, solicitors, landlords and businesses across the UK.</p></div>
-<div><p class="fh">Services</p><ul><li><a href="property-inspection-reports.html">Property inspection reports</a></li><li><a href="inspection-reports-for-letting-agents.html">For letting agents</a></li><li><a href="inspection-reports-for-solicitors.html">For solicitors</a></li><li><a href="index.html#services">Repairs &amp; maintenance</a></li><li><a href="landlords.html">Landlords &amp; guaranteed rent</a></li><li><a href="commercial.html">Commercial</a></li></ul></div>
+<div><p class="fh">Services</p><ul><li><a href="property-inspection-reports.html">Property inspection reports</a></li><li><a href="inspection-reports-for-letting-agents.html">For letting agents</a></li><li><a href="inspection-reports-for-solicitors.html">For solicitors</a></li><li><a href="court-of-protection-property-inspection-report.html">Court of Protection</a></li><li><a href="mid-tenancy-inspection-report.html">Mid-tenancy inspections</a></li><li><a href="void-property-inspections.html">Void inspections</a></li><li><a href="property-condition-report.html">Condition reports</a></li><li><a href="index.html#services">Repairs &amp; maintenance</a></li><li><a href="landlords.html">Landlords &amp; guaranteed rent</a></li><li><a href="commercial.html">Commercial</a></li></ul></div>
 <div><p class="fh">Company</p><ul><li><a href="index.html#how">How it works</a></li><li><a href="index.html#work">Recent work</a></li><li><a href="areas/">Areas we cover</a></li><li><a href="blog/">Guides</a></li><li><a href="index.html#faq">FAQs</a></li></ul></div>
 <div><p class="fh">Contact</p><ul><li><a href="tel:{TEL}">{PHONE}</a></li><li><a href="mailto:{EMAIL}">{EMAIL}</a></li><li>Open 8am–8pm, 7 days</li></ul></div>
 </div>
@@ -376,6 +376,50 @@ inspect_page("inspection-reports-for-solicitors.html", "Property Inspection Repo
   COMMON_FAQ + [("Do you give legal or valuation advice?", "No. We report factual condition only. Any legal conclusions or valuations remain for you and the relevant professionals.")],
   "Property inspection reports for solicitors", "Book your next property inspection report", "Book an inspection for a client matter", "Send the property address and your reference. We will confirm the date and price.", "Property inspection report")
 
+# ---------------------------------------------------------------- KEYWORD PAGES (one page per search)
+SERVICE_PAGES = [
+ ("court-of-protection-property-inspection-report.html", "Court of Protection Property Inspection Report | Inspections UK",
+  "Court of Protection property inspection reports for solicitors and deputies: dated, photographed and numbered findings you can file. Call 0333 360 6113.",
+  "Court of Protection", "For solicitors and deputies", "Court of Protection property inspection reports.",
+  "A factual, dated record of a client's property, with a photograph for every finding, so you can show how it has been kept and what needs doing.",
+  "Client property", "A record you can rely on, visit after visit.",
+  "Where someone cannot manage their own property, those acting for them often need to show its condition and what was done about it. We describe what we see and leave conclusions to the right specialist. Follow-up visits are compared with the last report.",
+  ["A dated, numbered report for each visit", "Photographs of every finding and of key areas", "Comparison with the previous visit", "Neutral, factual wording with no opinion on cause or cost", "Repairs quoted from the same findings if you want them"],
+  [("Do you give legal advice or valuations?", "No. We record the condition of the property. Legal and valuation questions stay with you and your other advisers."),
+   ("Can you inspect on a regular schedule?", "Yes. Many clients ask for a visit every few months. Tell us how often and we will agree a schedule and price."),
+   ("Can the report be used as evidence?", "It is a dated, photographed record of what we saw, written factually. Whether and how it is used is for you and the court to decide.")],
+  "Court of Protection property inspection reports", "Book a Court of Protection inspection", "Book an inspection", "Send the address and who the report is for. We will confirm the date and price.", "Court of Protection / client property report"),
+ ("property-condition-report.html", "Property Condition Report | Inspections UK",
+  "A property condition report with a dated photo and number for every finding, for landlords, agents and solicitors. Call 0333 360 6113.",
+  "Property condition report", "Property condition reports", "Property condition reports with a photo for every finding.",
+  "A dated record of how a property looks on the day, written so you can compare it with the next one.",
+  "What you get", "Condition recorded clearly, then compared.",
+  "We go through the property room by room and outside, and write up each issue with a number, a photograph and a short factual description. Not sure how this differs from an inventory? Read our guide to the difference.",
+  ["Room-by-room condition record", "Numbered findings, each with a photograph", "External condition: roof line, gutters, walls and garden", "Visible safety points such as smoke and CO alarms", "A report you can forward or file without editing"],
+  COMMON_FAQ + [("How is this different from an inventory?", "An inventory lists contents and their condition item by item. A condition report records the condition of the property and what needs attention. Our guide on the difference covers it in full.")],
+  "Property condition reports", "Book a property condition report", "Book a condition report", "Send the address and what you need. We will confirm the date and price.", "Property condition report"),
+ ("void-property-inspections.html", "Void Property Inspections | Property Inspections UK",
+  "Void property inspections for landlords and agents: regular visits with dated, photographed reports for insurers. Call 0333 360 6113.",
+  "Void property inspections", "Void and empty properties", "Void property inspections, recorded and photographed.",
+  "Regular visits to empty properties, each written up with dated photographs you can send to the landlord or insurer.",
+  "Empty properties", "Catch leaks, damp and break-ins early.",
+  "Empty properties deteriorate quickly and many insurers ask for documented checks. We visit on the schedule you need, check inside and out, and record what we find. Not sure how often? See our guide to void property inspections.",
+  ["Weekly, fortnightly or monthly visits", "Inside and outside checked, every room photographed", "Meter readings noted on each visit", "Leaks, damp, mould, pests and signs of entry recorded", "Minor jobs such as clearing post can be done on the visit if you ask"],
+  COMMON_FAQ + [("How often should a void property be inspected?", "It depends on your insurance policy, which often sets the interval. Weekly or monthly is common. Check your policy wording, then tell us the schedule you need.")],
+  "Void property inspections", "Book void property inspections", "Book void inspections", "Send the address, how often you need visits and who the report goes to.", "Void property inspection"),
+ ("mid-tenancy-inspection-report.html", "Mid-Tenancy Inspection Report | Property Inspections UK",
+  "Mid-tenancy inspection reports for letting agents and landlords: numbered, photographed findings, ready to send. Call 0333 360 6113.",
+  "Mid-tenancy inspection report", "Mid-tenancy inspections", "Mid-tenancy inspection reports for agents and landlords.",
+  "A visit part-way through a tenancy, written up with a photo for every issue, so landlords see how the property is being kept.",
+  "During the tenancy", "Spot repairs early, show the landlord.",
+  "Agents and landlords inspect during a tenancy to check upkeep, spot repairs early and keep a record. We carry out the visit, photograph and number every finding, and send a report you can pass on. Tenants normally need at least 24 hours written notice, which you arrange.",
+  ["Photographed, numbered findings", "Damp, mould, leaks and wear noted factually", "Visible safety points such as smoke and CO alarms", "Comparison with the check-in report or last visit", "Repairs quoted from the same findings"],
+  COMMON_FAQ + [("Who gives the tenant notice?", "You do, as the agent or landlord. Tell us the agreed date and time and we will attend.")],
+  "Mid-tenancy inspection reports", "Book a mid-tenancy inspection", "Book an inspection", "Send the address, tenancy start date and access details.", "Mid-tenancy inspection report"),
+]
+for sp in SERVICE_PAGES:
+    inspect_page(*sp)
+
 # ---------------------------------------------------------------- CITY PAGES + AREAS HUB
 def rebase(page, depth=1):
     """Pages in subfolders: point relative links back up to the site root."""
@@ -445,6 +489,21 @@ for t in TOWNS:
     d = os.path.join(OUT, f"property-maintenance-{t['slug']}"); os.makedirs(d, exist_ok=True)
     write(f"property-maintenance-{t['slug']}/index.html", city_page(t))
 
+
+LOC_SLUGS = {"london": "London", "manchester": "Manchester", "northampton": "Northampton", "high-wycombe": "High Wycombe"}
+LOC_PAGES = []
+for sl, nm in LOC_SLUGS.items():
+    t = BY_SLUG[sl]; a = t["areas"]; fn = f"property-inspection-report-{sl}.html"; LOC_PAGES.append(fn)
+    inspect_page(fn, f"Property Inspection Report {nm} | Inspections UK",
+      f"Property inspection reports in {nm}: photographed, numbered findings for letting agents and solicitors. Call {PHONE}.",
+      f"Inspection reports in {nm}", t["group"], f"Property inspection reports in {nm}.",
+      f"Periodic, mid-tenancy, void and client-property inspections in {nm}, each finding photographed and numbered.",
+      f"In {nm}", f"Inspections across {nm}.",
+      f"We inspect properties in {nm}, including {join_list(a[:4])}, for letting agents and solicitors. Local repairs can be quoted from the same findings.",
+      ["Periodic and mid-tenancy inspections", "Void property checks", "Court of Protection and client property reports", f"Coverage of {join_list(a[:3])} and nearby", "Repairs quoted from the same findings"],
+      COMMON_FAQ[:1] + [(f"Which parts of {nm} do you cover?", f"We cover {nm}, including {join_list(a)}. Add the postcode when you book and we will confirm timings.")] + COMMON_FAQ[2:3],
+      f"Property inspection reports in {nm}", f"Book an inspection in {nm}", f"Book an inspection in {nm}", "Send the address and who the report is for.", f"Inspection report, {nm}")
+
 groups = "".join(
     f'<section class="section{" alt" if i % 2 else ""}"><div class="wrap"><h2>{g}</h2><div class="grid g3">' +
     "".join(f'<a class="card area-card" href="property-maintenance-{t["slug"]}/"><h3>{t["name"]}</h3><p>{", ".join(t["areas"][:4])}…</p></a>' for t in TOWNS if t["group"] == g) +
@@ -483,7 +542,7 @@ os.makedirs(os.path.join(OUT, "blog"), exist_ok=True)
 write("blog/index.html", rebase(bi))
 
 # ---------------------------------------------------------------- misc
-pages = ["", "property-inspection-reports.html", "inspection-reports-for-letting-agents.html", "inspection-reports-for-solicitors.html", "landlords.html", "commercial.html", "privacy.html", "areas/", "blog/"] + [f"blog/{po['slug']}/" for po in POSTS] + [f"property-maintenance-{t['slug']}/" for t in TOWNS]
+pages = ["", "property-inspection-reports.html", "inspection-reports-for-letting-agents.html", "inspection-reports-for-solicitors.html", "landlords.html", "commercial.html", "privacy.html", "areas/", "blog/"] + [x for x,*_ in SERVICE_PAGES] + LOC_PAGES + [f"blog/{po['slug']}/" for po in POSTS] + [f"property-maintenance-{t['slug']}/" for t in TOWNS]
 write("sitemap.xml", '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' + "".join(f"<url><loc>{SITE}/{clean(p)}</loc></url>\n" for p in pages) + "</urlset>\n")
 write("robots.txt", f"User-agent: *\nAllow: /\nDisallow: /thank-you\nDisallow: /thank-you.html\nDisallow: /admin\n\nSitemap: {SITE}/sitemap.xml\n")
 write("site.webmanifest", json.dumps({"name": "Property Inspections UK", "short_name": "Inspections UK", "start_url": "/", "display": "standalone", "background_color": "#FFF7EC", "theme_color": "#0B1B3A", "icons": [{"src": "img/icon-192.png", "sizes": "192x192", "type": "image/png"}, {"src": "img/icon-512.png", "sizes": "512x512", "type": "image/png"}]}, indent=2))
