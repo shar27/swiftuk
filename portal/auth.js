@@ -51,6 +51,12 @@ export async function setPassword(username, password) {
   if (!r.changes) throw new Error(`No such user "${username}"`);
   db.prepare("DELETE FROM sessions WHERE user_id = (SELECT id FROM users WHERE username = ?)").run(username); // sign out everywhere
 }
+export function setEmail(username, email) {
+  const e = String(email || "").trim();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)) throw new Error("That doesn't look like an email address");
+  const r = db.prepare("UPDATE users SET email = ? WHERE username = ?").run(e, username);
+  if (!r.changes) throw new Error(`No such user "${username}"`);
+}
 export const findUser = (username) => db.prepare("SELECT * FROM users WHERE username = ?").get(String(username || ""));
 export const listUsers = () => db.prepare("SELECT id, username, email, created_at FROM users ORDER BY id").all();
 export const removeUser = (username) => db.prepare("DELETE FROM users WHERE username = ?").run(username).changes;
