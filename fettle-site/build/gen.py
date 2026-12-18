@@ -36,7 +36,7 @@ MARK = '<svg viewBox="0 0 40 40" aria-hidden="true"><rect x="3" y="2" width="27"
 BRAND = f'<a class="brand" href="index.html" aria-label="Property Inspections UK, home">{MARK}<span><b>Property Inspections</b><small>UK</small></span></a>'
 
 NAV = [("property-inspection-reports.html", "Inspection reports"), ("inspection-reports-for-letting-agents.html", "Letting agents"),
-       ("inspection-reports-for-solicitors.html", "Solicitors"), ("index.html#services", "Repairs"), ("areas/", "Areas")]
+       ("inspection-reports-for-solicitors.html", "Solicitors"), ("index.html#services", "Repairs"), ("areas/", "Areas"), ("blog/", "Guides")]
 BOOK = "property-inspection-reports.html#quote"
 
 SERVICES = [
