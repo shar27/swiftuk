@@ -114,7 +114,7 @@ def footer():
 <div class="foot-grid">
 <div>{BRAND}<p style="margin-top:1rem;max-width:34ch">Property inspection reports, repairs and maintenance for letting agents, solicitors, landlords and businesses across the UK.</p></div>
 <div><p class="fh">Services</p><ul><li><a href="property-inspection-reports.html">Property inspection reports</a></li><li><a href="inspection-reports-for-letting-agents.html">For letting agents</a></li><li><a href="inspection-reports-for-solicitors.html">For solicitors</a></li><li><a href="index.html#services">Repairs &amp; maintenance</a></li><li><a href="landlords.html">Landlords &amp; guaranteed rent</a></li><li><a href="commercial.html">Commercial</a></li></ul></div>
-<div><p class="fh">Company</p><ul><li><a href="index.html#how">How it works</a></li><li><a href="index.html#work">Recent work</a></li><li><a href="areas/">Areas we cover</a></li><li><a href="index.html#faq">FAQs</a></li></ul></div>
+<div><p class="fh">Company</p><ul><li><a href="index.html#how">How it works</a></li><li><a href="index.html#work">Recent work</a></li><li><a href="areas/">Areas we cover</a></li><li><a href="blog/">Guides</a></li><li><a href="index.html#faq">FAQs</a></li></ul></div>
 <div><p class="fh">Contact</p><ul><li><a href="tel:{TEL}">{PHONE}</a></li><li><a href="mailto:{EMAIL}">{EMAIL}</a></li><li>Open 8am–8pm, 7 days</li></ul></div>
 </div>
 <div class="legal"><span>© <span id="year">2026</span> Property Inspections UK. All rights reserved.</span><span><a href="privacy.html">Privacy &amp; cookies</a> · <button type="button" data-cookie-settings>Cookie settings</button></span></div>
@@ -374,9 +374,10 @@ inspect_page("inspection-reports-for-solicitors.html", "Property Inspection Repo
   "Property inspection reports for solicitors", "Book your next property inspection report", "Book an inspection for a client matter", "Send the property address and your reference. We will confirm the date and price.", "Property inspection report")
 
 # ---------------------------------------------------------------- CITY PAGES + AREAS HUB
-def rebase(page):
+def rebase(page, depth=1):
     """Pages in subfolders: point relative links back up to the site root."""
-    return re.sub(r'(href|src)="(?!https?:|//|mailto:|tel:|#|/|data:)([^"]+)"', lambda m: f'{m.group(1)}="../{m.group(2)}"', page)
+    up = "../" * depth
+    return re.sub(r'(href|src)="(?!https?:|//|mailto:|tel:|#|/|data:)([^"]+)"', lambda m: f'{m.group(1)}="{up}{m.group(2)}"', page)
 
 def join_list(items):
     return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
@@ -453,8 +454,33 @@ hub += header("areas/") + f"""
 os.makedirs(os.path.join(OUT, "areas"), exist_ok=True)
 write("areas/index.html", rebase(hub))
 
+# ---------------------------------------------------------------- GUIDES (BLOG)
+from blog import POSTS
+def post_page(po):
+    path = f"blog/{po['slug']}/"
+    schema = [SCHEMA_BIZ, {"@context": "https://schema.org", "@type": "Article", "headline": po["h1"], "description": po["desc"],
+        "datePublished": po["date"], "dateModified": po["date"], "mainEntityOfPage": f"{SITE}/{path}",
+        "author": {"@id": SITE + "/#business"}, "publisher": {"@id": SITE + "/#business"}, "image": SITE + "/img/og.png"}]
+    pg = head(po["title"], po["desc"], path, schema)
+    pg += header() + f'''
+<section class="page-hero"><div class="wrap narrow"><p class="crumbs"><a href="index.html">Home</a> / <a href="blog/">Guides</a> / {html.escape(po["h1"].split(":")[0])}</p><h1>{html.escape(po["h1"])}</h1><p class="lead">{html.escape(po["lead"])}</p></div></section>
+<section class="section"><div class="wrap narrow prose">{po["body"]}
+<p class="note-date" style="color:var(--muted);font-size:.9rem">Published {po["date"]}. Written by Property Inspections UK. General guidance, not legal advice.</p>
+<div class="cta-row" style="margin-top:1.5rem"><a class="btn btn-primary" href="index.html#quote">Get a free quote</a><a class="btn btn-ghost" href="tel:{TEL}">{PHONE}</a></div></div></section>''' + footer()
+    return pg
+for po in POSTS:
+    os.makedirs(os.path.join(OUT, "blog", po["slug"]), exist_ok=True)
+    write(f"blog/{po['slug']}/index.html", rebase(post_page(po), 2))
+cards = "".join(f'<a class="card area-card" href="blog/{po["slug"]}/"><h3>{html.escape(po["h1"])}</h3><p>{html.escape(po["desc"])}</p></a>' for po in POSTS)
+bi = head("Guides: Property Inspection Reports | Inspections UK", "Plain guides to property inspection reports, condition reports and void property inspections for letting agents, landlords and solicitors.", "blog/", [SCHEMA_BIZ])
+bi += header() + f'''
+<section class="page-hero"><div class="wrap"><p class="crumbs"><a href="index.html">Home</a> / Guides</p><h1>Guides</h1><p class="lead">Practical guides on property inspections for letting agents, landlords and solicitors.</p></div></section>
+<section class="section"><div class="wrap"><div class="grid g3">{cards}</div></div></section>''' + footer()
+os.makedirs(os.path.join(OUT, "blog"), exist_ok=True)
+write("blog/index.html", rebase(bi))
+
 # ---------------------------------------------------------------- misc
-pages = ["", "property-inspection-reports.html", "inspection-reports-for-letting-agents.html", "inspection-reports-for-solicitors.html", "landlords.html", "commercial.html", "privacy.html", "areas/"] + [f"property-maintenance-{t['slug']}/" for t in TOWNS]
+pages = ["", "property-inspection-reports.html", "inspection-reports-for-letting-agents.html", "inspection-reports-for-solicitors.html", "landlords.html", "commercial.html", "privacy.html", "areas/", "blog/"] + [f"blog/{po['slug']}/" for po in POSTS] + [f"property-maintenance-{t['slug']}/" for t in TOWNS]
 write("sitemap.xml", '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' + "".join(f"<url><loc>{SITE}/{clean(p)}</loc></url>\n" for p in pages) + "</urlset>\n")
 write("robots.txt", f"User-agent: *\nAllow: /\nDisallow: /thank-you\nDisallow: /thank-you.html\nDisallow: /admin\n\nSitemap: {SITE}/sitemap.xml\n")
 write("site.webmanifest", json.dumps({"name": "Property Inspections UK", "short_name": "Inspections UK", "start_url": "/", "display": "standalone", "background_color": "#FFF7EC", "theme_color": "#0B1B3A", "icons": [{"src": "img/icon-192.png", "sizes": "192x192", "type": "image/png"}, {"src": "img/icon-512.png", "sizes": "512x512", "type": "image/png"}]}, indent=2))
