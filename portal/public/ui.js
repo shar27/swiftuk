@@ -74,3 +74,43 @@ export async function upload(url, file, type) {
   if (!r.ok) throw new Error(data.error || `Error ${r.status}`);
   return data;
 }
+
+/* ---------- app shell: sidebar + page header, shared by every admin page ---------- */
+const NS = "http://www.w3.org/2000/svg";
+const ICONS = {
+  jobs: "M3 3h7v9H3zM14 3h7v5h-7zM14 12h7v9h-7zM3 16h7v5H3z",
+  insp: "M9 12l2 2 4-4M7 3h10a2 2 0 012 2v14a2 2 0 01-2 2H7a2 2 0 01-2-2V5a2 2 0 012-2z",
+  acc: "M3 20h18M5 20V10M9.5 20V10M14.5 20V10M19 20V10M12 3l9 5H3z",
+  web: "M12 3a9 9 0 100 18 9 9 0 000-18zM3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9S9.5 5.7 12 3z",
+  out: "M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4M16 17l5-5-5-5M21 12H9",
+  plus: "M12 5v14M5 12h14",
+  search: "M11 4a7 7 0 100 14 7 7 0 000-14zM21 21l-4.3-4.3",
+};
+const svgEl = (tag, attrs) => { const e = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); return e; };
+export function icon(name) { const s = svgEl("svg", { viewBox: "0 0 24 24", class: "ico", "aria-hidden": "true" }); s.append(svgEl("path", { d: ICONS[name] })); return s; }
+function logoMark() {
+  const s = svgEl("svg", { viewBox: "0 0 40 40", class: "mark", "aria-hidden": "true" });
+  s.append(svgEl("rect", { x: 3, y: 2, width: 27, height: 33, rx: 4.5, fill: "#fff" }),
+    ...[[8, 17], [14.5, 12], [21, 8]].map(([y, w]) => svgEl("rect", { x: 8, y, width: w, height: 3.2, rx: 1.6, fill: "#0B1B3A" })),
+    svgEl("circle", { cx: 29, cy: 29, r: 9.5, fill: "#FF6A1A", stroke: "#0B1B3A", "stroke-width": 3.2 }),
+    svgEl("path", { d: "M24.3 29.4l3.3 3.3 6.1-6.7", fill: "none", stroke: "#fff", "stroke-width": 2.9, "stroke-linecap": "round", "stroke-linejoin": "round" }));
+  return s;
+}
+/** Page frame. Pass the page's own <main> as `main`. */
+export function appShell({ active, title, sub, actions = [], tabs, banner, user, logout, main }) {
+  const nav = [["jobs", "Jobs", BASE + "/"], ["insp", "Inspections", BASE + "/inspections"], ["acc", "Accounting", BASE + "/accounting"]];
+  return [
+    h("a", { class: "skip", href: "#main" }, "Skip to content"),
+    h("div", { class: "app" },
+      h("aside", { class: "side" },
+        h("a", { class: "logo", href: BASE + "/", "aria-label": "Job board" }, logoMark(), h("span", {}, h("b", {}, "Property Inspections"), h("small", {}, "UK · admin"))),
+        h("nav", { "aria-label": "Main", class: "sidenav" }, nav.map(([id, label, href]) => h("a", { href, "aria-current": active === id ? "page" : null }, icon(id), h("span", {}, label)))),
+        h("div", { class: "side-foot" },
+          ...(BASE ? [h("a", { href: "/", class: "navlink" }, icon("web"), h("span", {}, "Website"))] : []),
+          user && h("div", { class: "who" }, h("i", { "aria-hidden": "true" }, user.slice(0, 1).toUpperCase()), h("span", {}, user)),
+          h("button", { class: "navlink", type: "button", onclick: logout }, icon("out"), h("span", {}, "Sign out")))),
+      h("div", { class: "content" }, banner,
+        h("header", { class: "top" }, h("div", { class: "titles" }, h("h1", {}, title), sub && h("p", {}, sub)), h("div", { class: "top-actions" }, actions)),
+        tabs, main)),
+  ];
+}

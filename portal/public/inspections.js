@@ -1,4 +1,4 @@
-import { BASE, h, toast, api, upload, guard, fmtDate, field, confirmBox } from "./ui.js";
+import { BASE, h, toast, api, upload, guard, fmtDate, field, confirmBox, appShell } from "./ui.js";
 
 const root = document.getElementById("app");
 const DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
@@ -6,14 +6,12 @@ const S = { scan: null, address: "", busy: false, client: undefined, date: undef
 const holder = h("div", {}), history = h("div", {});
 
 function shell() {
-  root.replaceChildren(
-    h("a", { class: "skip", href: "#main" }, "Skip to content"),
-    h("div", { class: "bar" }, h("h1", {}, "Inspection reports"), h("span", { class: "grow" }),
-      h("a", { class: "btn", href: BASE + "/" }, "Job board"), h("a", { class: "btn", href: BASE + "/accounting" }, "Accounting"), ...(BASE ? [h("a", { class: "btn", href: "/" }, "Website")] : []), 
-      h("button", { class: "btn", onclick: guard(async () => { await api("POST", "/api/logout"); location.replace(BASE + "/login"); }) }, "Sign out")),
-    h("main", { id: "main", class: "accmain", tabindex: "-1" },
-      h("h2", { class: "pagehead" }, "New report", h("small", {}, "Upload the PDF from the inspection app and get the Word report back")), holder,
-      h("h2", { class: "pagehead" }, "Past reports"), history));
+  root.replaceChildren(...appShell({
+    active: "insp", title: "Inspection reports", sub: "Upload the PDF from the inspection app and get the Word report back.", user: S.user,
+    logout: guard(async () => { await api("POST", "/api/logout"); location.replace(BASE + "/login"); }),
+    main: h("main", { id: "main", class: "page", tabindex: "-1" },
+      h("h2", { class: "pagehead" }, "New report"), holder,
+      h("h2", { class: "pagehead" }, "Past reports"), history) }));
 }
 
 /* ---------- step 1: choose the PDF ---------- */
@@ -88,7 +86,7 @@ async function loadHistory() {
 
 (async () => {
   try {
-    const me = await api("GET", "/api/me"); if (!me.authenticated) return location.replace(BASE + "/login");
+    const me = await api("GET", "/api/me"); if (!me.authenticated) return location.replace(BASE + "/login"); S.user = me.username;
     document.title = "Inspection reports"; shell(); drawStart(); await loadHistory();
   } catch (e) { root.replaceChildren(h("p", { class: "err" }, e.message)); }
 })();

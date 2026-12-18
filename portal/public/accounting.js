@@ -1,4 +1,4 @@
-import { BASE, h, toast, api, guard, money, parsePounds, poundsText, todayIso, fmtDate, modal, confirmBox, field } from "./ui.js";
+import { BASE, h, toast, api, guard, money, parsePounds, poundsText, todayIso, fmtDate, modal, confirmBox, field, appShell } from "./ui.js";
 
 const S = { settings: {}, categories: [], invoices: [], jobs: [], user: "", tab: "overview", txFilter: null };
 const root = document.getElementById("app");
@@ -31,13 +31,12 @@ const PRESETS = [["fy", "This financial year"], ["lastfy", "Last financial year"
 
 /* ---------- shell ---------- */
 function shell(view) {
-  root.replaceChildren(
-    h("a", { class: "skip", href: "#view" }, "Skip to content"),
-    h("div", { class: "bar" }, h("h1", {}, "Accounting"),
-      h("nav", { "aria-label": "Accounting sections", class: "tabs" }, TABS.map(([id, label]) => h("a", { href: "#" + id, "aria-current": S.tab === id ? "page" : null }, label))),
-      h("span", { class: "grow" }), h("a", { class: "btn", href: BASE + "/inspections" }, "Inspections"), h("a", { class: "btn", href: BASE + "/" }, "Job board"), ...(BASE ? [h("a", { class: "btn", href: "/" }, "Website")] : []), 
-      h("button", { class: "btn", onclick: guard(async () => { await api("POST", "/api/logout"); location.replace(BASE + "/login"); }) }, "Sign out")),
-    h("main", { id: "view", class: "accmain", tabindex: "-1" }, view));
+  const titles = { overview: ["Accounting", "Income, expenses and what you’re owed."] };
+  const [title, sub] = titles[S.tab] || [TABS.find(([t]) => t === S.tab)?.[1] || "Accounting", ""];
+  root.replaceChildren(...appShell({
+    active: "acc", title, sub, user: S.user, logout: guard(async () => { await api("POST", "/api/logout"); location.replace(BASE + "/login"); }),
+    tabs: h("nav", { "aria-label": "Accounting sections", class: "subtabs" }, TABS.map(([id, label]) => h("a", { href: "#" + id, "aria-current": S.tab === id ? "page" : null }, label))),
+    main: h("main", { id: "main", class: "page", tabindex: "-1" }, h("div", { id: "view" }, view)) }));
 }
 
 async function loadAll() {

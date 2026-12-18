@@ -1,3 +1,4 @@
+import { appShell, icon } from "./ui.js";
 const BASE = document.querySelector('meta[name="base"]')?.content || "";
 const LABELS = { new: "New enquiry", quoted: "Quoted", booked: "Booked", in_progress: "In progress", done: "Done" };
 const state = { user: "", jobs: [], statuses: [], emailEnabled: false, notifyTo: "", filter: "" };
@@ -60,23 +61,29 @@ function cardEl(j) {
   if (j.priority !== "normal") meta.append(h("span", { class: `chip ${j.priority}` }, j.priority));
   if (j.due_date) meta.append(h("span", { class: `chip ${j.status !== "done" && j.due_date < today() ? "late" : ""}` }, "Due " + fmtDate(j.due_date)));
   if (j.tasks.length) meta.append(h("span", { class: `chip ${done === j.tasks.length ? "ok" : ""}` }, `✓ ${done}/${j.tasks.length}`));
-  const el = h("button", { class: "card", type: "button", draggable: true, "data-id": j.id, onclick: () => openJob(j.id),
+  const el = h("button", { class: "job", type: "button", draggable: true, "data-id": j.id, onclick: () => openJob(j.id),
     ondragstart: (e) => { e.dataTransfer.setData("text/plain", String(j.id)); e.dataTransfer.effectAllowed = "move"; requestAnimationFrame(() => el.classList.add("dragging")); },
     ondragend: () => { el.classList.remove("dragging"); document.querySelectorAll(".over").forEach((x) => x.classList.remove("over")); } },
-    h("b", {}, j.title), (j.customer_name || j.address) && h("div", { class: "sub" }, [j.customer_name, j.address].filter(Boolean).join(" · ")), meta);
+    h("b", {}, j.title), (j.customer_name || j.address) && h("div", { class: "sub" }, j.customer_name && h("i", { class: "av", "aria-hidden": "true" }, j.customer_name.trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join("").toUpperCase()), h("span", {}, [j.customer_name, j.address].filter(Boolean).join(" · "))), meta);
   return el;
 }
 
+function stats() {
+  const open = state.jobs.filter((j) => j.status !== "done"), t = today(), wk = new Date(Date.now() + 7 * 864e5).toLocaleDateString("en-CA");
+  const late = open.filter((j) => j.due_date && j.due_date < t).length, soon = open.filter((j) => j.due_date && j.due_date >= t && j.due_date <= wk).length;
+  const cell = (label, n, tone) => h("div", { class: "stat " + (tone || "") }, h("small", {}, label), h("b", {}, String(n)));
+  return h("div", { class: "stats" }, cell("Open jobs", open.length), cell("In progress", state.jobs.filter((j) => j.status === "in_progress").length), cell("Due in 7 days", soon, soon ? "warn" : ""), cell("Overdue", late, late ? "bad" : ""));
+}
+
 function renderBoard() {
-  const search = h("input", { type: "search", placeholder: "Search jobs…", "aria-label": "Search jobs", value: state.filter, oninput: (e) => { state.filter = e.target.value; renderColumns(); } });
-  const cols = h("main", { class: "board", id: "cols" });
-  root.replaceChildren(
-    h("div", { class: "bar" }, h("h1", {}, "Job Board"), search, h("span", {}, state.user && `Signed in as ${state.user}`),
-      h("a", { class: "btn", href: BASE + "/inspections" }, "Inspections"), h("a", { class: "btn", href: BASE + "/accounting" }, "Accounting"), ...(BASE ? [h("a", { class: "btn", href: "/" }, "Website")] : []), 
-      h("button", { class: "btn primary", onclick: () => openJob(null) }, "+ New job"),
-      h("button", { class: "btn", onclick: guard(async () => { await api("POST", "/api/logout"); toLogin(); }) }, "Sign out")),
-    !state.emailEnabled && h("div", { class: "banner" }, "Email is OFF: set RESEND_API_KEY in portal/.env to send notifications. Events are logged as “skipped” until then."),
-    cols);
+  const search = h("label", { class: "search" }, icon("search"), h("input", { type: "search", placeholder: "Search jobs…", "aria-label": "Search jobs", value: state.filter, oninput: (e) => { state.filter = e.target.value; renderColumns(); } }));
+  const cols = h("div", { class: "board", id: "cols" });
+  root.replaceChildren(...appShell({
+    active: "jobs", title: "Jobs", sub: "Drag a card to move it along.", user: state.user,
+    actions: [search, h("button", { class: "btn primary", onclick: () => openJob(null) }, icon("plus"), "New job")],
+    logout: guard(async () => { await api("POST", "/api/logout"); toLogin(); }),
+    banner: !state.emailEnabled && h("div", { class: "banner" }, "Email is OFF: set RESEND_API_KEY to send notifications. Events are logged as “skipped” until then."),
+    main: h("main", { id: "main", class: "page wideboard", tabindex: "-1" }, stats(), cols) }));
   renderColumns();
 }
 
@@ -90,14 +97,14 @@ function renderColumns() {
       ondrop: guard(async (e) => {
         e.preventDefault(); body.classList.remove("over");
         const id = Number(e.dataTransfer.getData("text/plain")); if (!id) return;
-        const others = [...body.querySelectorAll(".card:not(.dragging)")];
+        const others = [...body.querySelectorAll(".job:not(.dragging)")];
         let index = others.findIndex((c) => { const r = c.getBoundingClientRect(); return e.clientY < r.top + r.height / 2; });
         if (index < 0) index = others.length;
         await api("POST", `/api/jobs/${id}/move`, { status: s, index });
         await loadBoard();
       }) },
       jobs.length ? jobs.map(cardEl) : h("div", { class: "empty" }, state.filter ? `No jobs match “${state.filter}”` : h("b", {}, "Nothing here yet"), !state.filter && "Drag a job here, or open one and change its status."));
-    return h("section", { class: "col", "aria-label": LABELS[s] }, h("h2", {}, LABELS[s], h("span", {}, jobs.length)), body);
+    return h("section", { class: "col s-" + s, "aria-label": LABELS[s] }, h("h2", {}, LABELS[s], h("span", {}, jobs.length)), body);
   }));
   if (!dlg) restoreFocus();
 }
@@ -106,7 +113,7 @@ function renderColumns() {
 let dlg, opener = null;
 function restoreFocus() {
   if (opener == null) return;
-  const el = opener === "new" ? document.querySelector(".bar .btn.primary") : document.querySelector(`.card[data-id="${opener}"]`) || document.querySelector(".bar .btn.primary");
+  const el = opener === "new" ? document.querySelector(".top-actions .btn.primary") : document.querySelector(`.job[data-id="${opener}"]`) || document.querySelector(".top-actions .btn.primary");
   if (el) { el.focus(); opener = null; }
 }
 function closeDlg() { if (dlg) { dlg.close(); dlg.remove(); dlg = null; } restoreFocus(); }
