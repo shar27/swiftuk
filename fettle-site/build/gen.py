@@ -353,14 +353,17 @@ inspect_page("property-inspection-reports.html", "Property Inspection Reports UK
 <article class="card"><div class="ico">{I["building"]}</div><h3>Solicitors</h3><p>Factual, photographed reports on a client's property, including for Court of Protection matters.</p><p style="margin-top:.8rem"><a href="inspection-reports-for-solicitors.html"><strong>Reports for solicitors →</strong></a></p></article>
 </div></div></section>""")
 
-inspect_page("inspection-reports-for-letting-agents.html", "Letting Agent Property Inspection Reports | Inspections UK",
-  "Periodic, mid-tenancy and void property inspection reports for letting agents across the UK. Photographed findings to forward to landlords. Call 0333 360 6113.",
-  "Letting agents", "For letting agents", "Inspection reports your landlords will actually read.",
+inspect_page("inspection-reports-for-letting-agents.html", "Property Inspection Report for Letting Agents | Inspections UK",
+  "A property inspection report for letting agents: periodic, mid-tenancy and void visits, with a photo for every finding. Call 0333 360 6113.",
+  "Letting agents", "For letting agents", "Property inspection reports for letting agents that landlords actually read.",
   "Periodic, mid-tenancy and void inspections, written up with a photo for every issue so you can send them on as they are.",
   "Built for agents", "Less chasing, clearer reports.",
   "Landlords want to see what you saw. Each finding comes with its own photo and description, in the same layout every time, so you can compare one visit with the next.",
   ["Periodic and mid-tenancy inspections", "Void and vacant property checks", "Condition findings at the end of a tenancy", "Photographs of meter readings and key areas", "One contact for the report and any repairs that follow"],
-  COMMON_FAQ + [("Can you inspect several properties for us?", "Yes. Tell us how many properties and where they are, and we will agree a schedule and price with you.")],
+  COMMON_FAQ + [("Can you inspect several properties for us?", "Yes. Tell us how many properties and where they are, and we will agree a schedule and price with you."),
+   ("What does a letting agent property inspection report include?", "The date and time of the visit, a room-by-room record, and numbered findings that each have a photograph and a short factual description. Where an earlier report exists, we note what has been fixed, what is new and what has got worse."),
+   ("How often should a letting agent inspect a managed property?", "Many agents inspect every six to twelve months, as set out in the tenancy agreement. Landlords normally need to give tenants at least 24 hours' written notice. Void properties are often visited more often, as the landlord's insurance requires."),
+   ("Can the report go straight to the landlord?", "Yes. It is written so you can forward it as it is, with no editing needed. If you want your own notes added, tell us when you book.")],
   "Property inspection reports for letting agents", "Book your next property inspection report", "Book an inspection for your agency", "Send the address and tenancy details. We will confirm the date and price.", "Property inspection report")
 
 inspect_page("inspection-reports-for-solicitors.html", "Property Inspection Reports for Solicitors | Inspections UK",
