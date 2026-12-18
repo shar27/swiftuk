@@ -1,6 +1,6 @@
-// Cloudflare Pages Function: POST /api/enquiry
+// Enquiry handler: POST /api/enquiry (called from worker.js)
 // Receives the website quote form and emails it to the business through Resend.
-// Settings (Cloudflare → Pages project → Settings → Variables and Secrets):
+// Settings (Cloudflare → Workers & Pages → property-inspections-uk → Settings → Variables and Secrets):
 //   RESEND_API_KEY  (secret)  your Resend key
 //   ENQUIRY_FROM              e.g. Property Inspections UK <enquiries@yourdomain>   (domain must be verified in Resend)
 //   ENQUIRY_TO                the inbox that should receive enquiries (one address, or several separated by commas)

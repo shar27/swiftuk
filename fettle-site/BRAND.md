@@ -53,8 +53,8 @@ New pages: `property-inspection-reports.html`, `inspection-reports-for-letting-a
 Search demand is small (property inspection ~880/mo, report ~260/mo, near-zero competition), so growth comes from direct outreach
 to agencies and law firms, not from Google alone. Claims to confirm before launch: "fully insured", "same-day replies", price confirmed before the visit.
 
-## Enquiry form (Cloudflare Pages + Resend)
+## Enquiry form (Cloudflare Workers + Resend)
 The quote forms post to `/api/enquiry` (`functions/api/enquiry.js`), which emails the enquiry through Resend.
-Set these in Cloudflare → Pages project → Settings → Variables and Secrets (never in the repo):
+Set these in Cloudflare → Workers & Pages → property-inspections-uk → Settings → Variables and Secrets (never in the repo):
 - `RESEND_API_KEY` (encrypt it), `ENQUIRY_FROM` (an address on a domain verified in Resend), `ENQUIRY_TO` (the inbox that receives enquiries).
-In the Pages build settings set the root directory to `fettle-site`, no build command. Not yet tested on Cloudflare.
+Deploys as a Worker with static assets (`fettle-site/wrangler.jsonc`, `worker.js`, `.assetsignore`). In the Cloudflare git build settings set the root directory to `fettle-site`, no build command, deploy command `npx wrangler deploy`. Not yet tested on Cloudflare.

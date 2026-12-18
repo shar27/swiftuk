@@ -1,0 +1,7 @@
+# Not public: source, build scripts and config
+worker.js
+wrangler.jsonc
+.assetsignore
+functions
+build
+BRAND.md
