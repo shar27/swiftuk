@@ -35,7 +35,7 @@ I = {k: v.replace(".500", ".5").replace(".300", ".3").replace(".700", ".7") for 
 MARK = '<svg viewBox="0 0 40 40" aria-hidden="true"><rect x="3" y="2" width="27" height="33" rx="4.5" fill="currentColor"/><rect class="gf" x="8" y="8" width="17" height="3.2" rx="1.6"/><rect class="gf" x="8" y="14.5" width="12" height="3.2" rx="1.6"/><rect class="gf" x="8" y="21" width="8" height="3.2" rx="1.6"/><circle class="gs" cx="29" cy="29" r="9.5" fill="#FF6A1A" stroke-width="3.2"/><path d="M24.3 29.4l3.3 3.3 6.1-6.7" fill="none" stroke="#fff" stroke-width="2.9" stroke-linecap="round" stroke-linejoin="round"/></svg>'
 BRAND = f'<a class="brand" href="index.html" aria-label="Property Inspections UK, home">{MARK}<span><b>Property Inspections</b><small>UK</small></span></a>'
 
-NAV = [("property-inspection-reports.html", "Inspection reports"), ("inspection-reports-for-letting-agents.html", "Letting agents"),
+NAV = [("property-inspection-reports.html", "Reports"), ("inspection-reports-for-letting-agents.html", "Agents"),
        ("inspection-reports-for-solicitors.html", "Solicitors"), ("index.html#services", "Repairs"), ("areas/", "Areas"), ("blog/", "Guides")]
 BOOK = "property-inspection-reports.html#quote"
 
@@ -170,6 +170,7 @@ def write(name, content):
 
 # ---------------------------------------------------------------- HOME
 cards = "".join(f'<article class="card"><div class="ico">{I[i]}</div><h3>{t}</h3><p>{d}</p></article>' for i, t, d in SERVICES)
+svc_html = "".join(f'<li><span class="ico">{I[i]}</span><div><h3>{t}</h3><p>{d}</p></div></li>' for i, t, d in SERVICES)
 faq_html = "".join(f"<details><summary>{q}</summary><p>{a}</p></details>" for q, a in FAQ)
 faq_ld = {"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": q, "acceptedAnswer": {"@type": "Answer", "text": a}} for q, a in FAQ]}
 work = [("work-regrout","Bathroom regrout and reseal"),("work-oven","Oven deep clean"),("work-bathroom","Bathroom turnaround"),("work-room","Flat refresh"),("work-flat","Void property made ready"),("work-fridge","Fridge-freezer replacement")]
@@ -181,29 +182,41 @@ home += header("index.html") + f'''
 <section class="hero"><div class="wrap hero-grid">
 <div>
 <p class="eyebrow">Property inspection reports</p>
-<h1>Inspection reports, <span>done properly.</span></h1>
-<p class="lead">For letting agents and solicitors across the UK. Every issue photographed, numbered and described in a clear report you can send straight on. Found something? We can fix it too.</p>
-<ul class="ticks"><li>{I["check"]}Every finding photographed and written up</li><li>{I["check"]}Same clear layout every visit, so reports are easy to compare</li><li>{I["check"]}Fully insured, UK-wide</li></ul>
-<div class="cta-row"><a class="btn btn-primary" href="#quote">Book your next property inspection report</a><a class="btn btn-ghost" href="tel:{TEL}">{I["phone"].replace("<svg","<svg width=20 height=20")} {PHONE}</a></div>
+<h1>Know the condition of any property, <span>photographed and numbered.</span></h1>
+<p class="lead">Inspection reports for letting agents and solicitors across the UK. Every issue gets a number, a photo and a plain description, in a report you can send straight on.</p>
+<div class="cta-row"><a class="btn btn-primary" href="#contact">Book an inspection</a><a class="btn btn-ghost" href="tel:{TEL}">{I["phone"].replace("<svg","<svg width=20 height=20")} {PHONE}</a></div>
+<p class="hero-note">Found something? We can quote the repair from the same findings.</p>
 </div>
-<div class="hero-card" id="quote">{form("h","Book a property inspection report","Tell us the address and who it is for. We will confirm the date and price.", btn="Book my inspection", pre="Property inspection report", more="Property address and anything we should know")}</div>
+<figure class="rep" aria-label="Example of a property inspection report page">
+<div class="rep-bar"><span>Example report</span><span>Visit 2</span></div>
+<div class="rep-body">
+<p class="rep-k">Property inspection report</p>
+<h2>12 Example Road</h2>
+<p class="rep-meta">Inspected 18 December 2026 &middot; Prepared for Example Lettings</p>
+<div class="rep-stats"><p><b>7</b>issues found</p><p><b>3</b>fixed since last visit</p><p><b>1</b>new</p></div>
+<div class="rep-find"><div class="rep-photo" role="img" aria-label="Illustration of a ceiling stain"></div>
+<div><p class="rep-n">Finding 3 <em>New</em></p><h3>Bathroom: ceiling</h3><p>Brown stain about 30 cm across, directly above the bath. Damp to the touch. No active drip seen.</p></div></div>
+</div>
+<figcaption>Example data, not a real property</figcaption>
+</figure>
 </div></section>
 
 <div class="strip"><div class="wrap"><ul>
-<li>{I["shield"]}Fully insured</li><li>{I["clock"]}Same-day replies</li><li>{I["check"]}Photographed findings</li><li>{I["pin"]}Covering the UK</li></ul></div></div>
+<li>{I["check"]}Every finding numbered</li><li>{I["clock"]}Photo for every issue</li><li>{I["pin"]}Covering the UK</li><li>{I["shield"]}Open 8am&ndash;8pm, 7 days</li></ul></div></div>
+<!-- proof slot: reviews / client names go here once the Swift UK merge is done -->
 
 <section class="section" id="inspections"><div class="wrap">
-<div class="head"><p class="eyebrow">Property inspection reports</p><h2>Know exactly what condition a property is in.</h2><p class="lead">A clear, photo-led report that agents can act on and solicitors can rely on.</p></div>
-<div class="grid g3">
-<article class="card"><div class="ico">{I["key"]}</div><h3>Letting agents</h3><p>Periodic and mid-tenancy inspections, void checks and condition reports, written up so you can forward them to landlords as they are.</p><p style="margin-top:.8rem"><a href="inspection-reports-for-letting-agents.html"><strong>Reports for letting agents →</strong></a></p></article>
-<article class="card"><div class="ico">{I["building"]}</div><h3>Solicitors</h3><p>Factual, photographed reports on a client's property for Court of Protection and other client matters, with the iteration and date clearly recorded.</p><p style="margin-top:.8rem"><a href="inspection-reports-for-solicitors.html"><strong>Reports for solicitors →</strong></a></p></article>
-<article class="card"><div class="ico">{I["wrench"]}</div><h3>Then we can fix it</h3><p>Every finding is already photographed and described, so quoting the repair is quick. One team, from report to repair.</p><p style="margin-top:.8rem"><a href="#services"><strong>Repairs &amp; maintenance →</strong></a></p></article>
+<div class="head"><p class="eyebrow">Who it is for</p><h2>Reports built for the people who rely on them.</h2></div>
+<div class="bento">
+<article class="b-lg"><div class="ico">{I["key"]}</div><h3>Letting agents</h3><p>Periodic and mid-tenancy inspections, void checks and condition reports, written up so you can forward them to landlords as they are. The same layout every visit, so one report compares with the next.</p><p class="b-link"><a href="inspection-reports-for-letting-agents.html">Reports for letting agents &rarr;</a></p></article>
+<article><div class="ico">{I["building"]}</div><h3>Solicitors</h3><p>Factual, dated reports on a client's property, including Court of Protection matters.</p><p class="b-link"><a href="inspection-reports-for-solicitors.html">Reports for solicitors &rarr;</a></p></article>
+<article><div class="ico">{I["wrench"]}</div><h3>Then we fix it</h3><p>Each finding is already photographed, so the repair is quick to quote.</p><p class="b-link"><a href="#services">Repairs &amp; maintenance &rarr;</a></p></article>
 </div><p class="center" style="margin-top:2rem"><a class="btn btn-primary" href="property-inspection-reports.html">See what is in a report</a></p></div></section>
 
 <section class="section alt" id="services"><div class="wrap">
-<div class="head"><p class="eyebrow">Repairs &amp; maintenance</p><h2>Found something? We can fix it.</h2><p class="lead">Whether it's a leaking tap or a full turnaround, one team handles it.</p></div>
-<div class="grid g3">{cards}</div>
-<p class="center" style="margin-top:2.5rem">Not on the list? <a href="#quote">Ask us</a>. We probably do it, or know who does.</p>
+<div class="head"><p class="eyebrow">Repairs &amp; maintenance</p><h2>Found something? We can fix it.</h2><p class="lead">One team, from report to repair.</p></div>
+<ul class="svc">{svc_html}</ul>
+<p class="center" style="margin-top:2.5rem">Not on the list? <a href="#contact">Ask us</a>. We probably do it, or know who does.</p>
 </div></section>
 
 <section class="section dark" id="how"><div class="wrap">
@@ -231,7 +244,7 @@ home += header("index.html") + f'''
 <section class="section alt" id="faq"><div class="wrap narrow">
 <div class="head"><p class="eyebrow">Questions</p><h2>Good to know before you call.</h2></div>{faq_html}</div></section>
 
-<section class="section dark" id="contact"><div class="wrap contact-grid">
+<section class="section dark" id="contact"><span id="quote"></span><div class="wrap contact-grid">
 <div><p class="eyebrow">Get in touch</p><h2>Let's get it sorted.</h2><p class="lead">Call us, email us, or send the form. We reply the same day.</p>
 <ul class="contact-list"><li><small>Call</small><a href="tel:{TEL}">{PHONE}</a></li><li><small>Email</small><a href="mailto:{EMAIL}">{EMAIL}</a></li><li><small>Hours</small><span>8am–8pm, 7 days a week</span></li></ul></div>
 <div class="form-card">{form("c","Book an inspection or get a quote","Choose what you need. We reply the same day.", pre="Property inspection report", more="Property address and anything we should know")}</div>
