@@ -292,3 +292,7 @@ footer ul{list-style:none;margin:0;padding:0;display:grid;gap:.5rem}
 @media(max-width:600px){.rep{transform:none}.rep-find{grid-template-columns:90px 1fr}}
 .bento .ico{width:48px;height:48px;border-radius:12px;background:#E8EEFB;color:var(--navy);display:grid;place-items:center;margin-bottom:1rem}.bento .ico svg{width:26px;height:26px}
 .bento .b-lg{justify-content:flex-start}
+.hero2{display:grid;gap:2.5rem;align-items:center}
+.page-hero .hero2 h1{max-width:20ch}
+@media(min-width:960px){.hero2{grid-template-columns:1.15fr .85fr;gap:3.5rem}}
+@media(max-width:959px){.hero2 .rep{transform:none;max-width:none}}

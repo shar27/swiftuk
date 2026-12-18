@@ -164,7 +164,12 @@ def clean_links(page):
     return re.sub(r'href="(?:\.\./)*([A-Za-z0-9-]+)\.html(#[^"]*)?"',
                   lambda m: 'href="/' + ("" if m.group(1) == "index" else m.group(1)) + (m.group(2) or "") + '"', page)
 
+def hero_mock(page):
+    return re.sub(r'<section class="page-hero"><div class="wrap">(.*?)</div></div></section>',
+                  lambda m: '<section class="page-hero"><div class="wrap hero2"><div>' + m.group(1) + '</div></div>' + REP_MOCK + '</div></section>', page, count=1, flags=re.S)
+
 def write(name, content):
+    if name in HERO_PAGES: content = hero_mock(content)
     if name.endswith(".html"): content = landmarks(smart(clean_links(content)))
     with open(os.path.join(OUT, name), "w") as f: f.write(content)
 
@@ -176,6 +181,19 @@ faq_ld = {"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{
 work = [("work-regrout","Bathroom regrout and reseal"),("work-oven","Oven deep clean"),("work-bathroom","Bathroom turnaround"),("work-room","Flat refresh"),("work-flat","Void property made ready"),("work-fridge","Fridge-freezer replacement")]
 work_html = "".join(f'<figure><img src="img/{n}.webp" width="640" height="560" loading="lazy" alt="{c}"><figcaption>{c}</figcaption></figure>' for n, c in work)
 
+REP_MOCK = '''<figure class="rep" aria-label="Example of a property inspection report page">
+<div class="rep-bar"><span>Example report</span><span>Visit 2</span></div>
+<div class="rep-body">
+<p class="rep-k">Property inspection report</p>
+<h2>12 Example Road</h2>
+<p class="rep-meta">Inspected 18 December 2026 &middot; Prepared for Example Lettings</p>
+<div class="rep-stats"><p><b>7</b>issues found</p><p><b>3</b>fixed since last visit</p><p><b>1</b>new</p></div>
+<div class="rep-find"><div class="rep-photo" role="img" aria-label="Illustration of a ceiling stain"></div>
+<div><p class="rep-n">Finding 3 <em>New</em></p><h3>Bathroom: ceiling</h3><p>Brown stain about 30 cm across, directly above the bath. Damp to the touch. No active drip seen.</p></div></div>
+</div>
+<figcaption>Example data, not a real property</figcaption>
+</figure>'''
+HERO_PAGES = set()
 home = head("Property Inspections UK | Property Inspection Reports", "Property inspection reports for letting agents and solicitors across the UK. Every issue photographed, numbered and described. Repairs too. Call 0333 360 6113.", "", [SCHEMA_BIZ, faq_ld],
             '<link rel="preload" as="image" href="img/hero-fit.webp" imagesrcset="img/hero-fit.webp" fetchpriority="high">' if False else "")
 home += header("index.html") + f'''
@@ -187,18 +205,7 @@ home += header("index.html") + f'''
 <div class="cta-row"><a class="btn btn-primary" href="#contact">Book an inspection</a><a class="btn btn-ghost" href="tel:{TEL}">{I["phone"].replace("<svg","<svg width=20 height=20")} {PHONE}</a></div>
 <p class="hero-note">Found something? We can quote the repair from the same findings.</p>
 </div>
-<figure class="rep" aria-label="Example of a property inspection report page">
-<div class="rep-bar"><span>Example report</span><span>Visit 2</span></div>
-<div class="rep-body">
-<p class="rep-k">Property inspection report</p>
-<h2>12 Example Road</h2>
-<p class="rep-meta">Inspected 18 December 2026 &middot; Prepared for Example Lettings</p>
-<div class="rep-stats"><p><b>7</b>issues found</p><p><b>3</b>fixed since last visit</p><p><b>1</b>new</p></div>
-<div class="rep-find"><div class="rep-photo" role="img" aria-label="Illustration of a ceiling stain"></div>
-<div><p class="rep-n">Finding 3 <em>New</em></p><h3>Bathroom: ceiling</h3><p>Brown stain about 30 cm across, directly above the bath. Damp to the touch. No active drip seen.</p></div></div>
-</div>
-<figcaption>Example data, not a real property</figcaption>
-</figure>
+{REP_MOCK}
 </div></section>
 
 <div class="strip"><div class="wrap"><ul>
@@ -346,6 +353,7 @@ def inspect_page(fname, title, desc, crumb, eyebrow, h1, lead, split_eyebrow, sp
 <section class="section dark" id="quote"><div class="wrap contact-grid"><div><p class="eyebrow">Book</p><h2>{cta_label}.</h2><p class="lead">Tell us the address and what you need. We reply the same day to confirm the date and price.</p>
 <ul class="contact-list"><li><small>Call</small><a href="tel:{TEL}">{PHONE}</a></li><li><small>Email</small><a href="mailto:{EMAIL}">{EMAIL}</a></li><li><small>Hours</small><span>8am–8pm, 7 days a week</span></li></ul></div>
 <div class="form-card">{form("i"+str(len(fname)), form_title, form_sub, btn="Book my inspection", pre=pre, more="Property address and anything we should know")}</div></div></section>""" + footer()
+    HERO_PAGES.add(fname)
     write(fname, pg)
 
 COMMON_FAQ = [("Is the report a survey or valuation?", "No. It is a factual record of the condition we found on the day, with photos. It is not a structural survey, a valuation or legal advice."),
@@ -496,6 +504,7 @@ def city_page(t):
 
 for t in TOWNS:
     d = os.path.join(OUT, f"property-maintenance-{t['slug']}"); os.makedirs(d, exist_ok=True)
+    HERO_PAGES.add(f"property-maintenance-{t['slug']}/index.html")
     write(f"property-maintenance-{t['slug']}/index.html", city_page(t))
 
 
