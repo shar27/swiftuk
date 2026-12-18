@@ -1,0 +1,73 @@
+import { db, STATUS_LABELS } from "./db.js";
+
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const cfg = () => ({
+  key: process.env.RESEND_API_KEY || "",
+  from: process.env.FROM_EMAIL || "Job Board <onboarding@resend.dev>",
+  notifyTo: (process.env.NOTIFY_TO || "").split(",").map((s) => s.trim()).filter(Boolean),
+  events: (process.env.NOTIFY_EVENTS || "job_created,job_moved,task_added,task_completed").split(",").map((s) => s.trim()),
+  baseUrl: process.env.BASE_URL || "",
+});
+
+function log(jobId, kind, to, subject, status, detail = "") {
+  db.prepare("INSERT INTO emails (job_id, kind, to_addr, subject, status, detail) VALUES (?,?,?,?,?,?)").run(jobId, kind, to, subject, status, String(detail).slice(0, 500));
+}
+
+/** Send one email through Resend. Never throws: records the outcome in the emails table. */
+export async function send({ jobId = null, kind, to, subject, text, html, replyTo }) {
+  const c = cfg();
+  const recipients = [].concat(to).filter(Boolean);
+  const toStr = recipients.join(", ");
+  if (!recipients.length) { log(jobId, kind, "(none)", subject, "skipped", "No recipient configured"); return { ok: false, status: "skipped", detail: "No recipient configured" }; }
+  if (!c.key) { log(jobId, kind, toStr, subject, "skipped", "RESEND_API_KEY not set"); return { ok: false, status: "skipped", detail: "RESEND_API_KEY not set. Email not sent." }; }
+  try {
+    const r = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${c.key}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ from: c.from, to: recipients, subject, text, html, ...(replyTo ? { reply_to: replyTo } : {}) }),
+      signal: AbortSignal.timeout(15000),
+    });
+    const body = await r.json().catch(() => ({}));
+    if (!r.ok) { const d = body.message || `HTTP ${r.status}`; log(jobId, kind, toStr, subject, "failed", d); return { ok: false, status: "failed", detail: d }; }
+    log(jobId, kind, toStr, subject, "sent", body.id || "");
+    return { ok: true, status: "sent", id: body.id };
+  } catch (e) {
+    log(jobId, kind, toStr, subject, "failed", e.message);
+    return { ok: false, status: "failed", detail: e.message };
+  }
+}
+
+const wrap = (title, rows, link) => `<div style="font-family:system-ui,Segoe UI,Arial,sans-serif;max-width:560px;margin:auto;color:#1b2421">
+<h2 style="margin:0 0 12px">${esc(title)}</h2>${rows.map(([k, v]) => `<p style="margin:4px 0"><strong>${esc(k)}:</strong> ${esc(v)}</p>`).join("")}
+${link ? `<p style="margin-top:18px"><a href="${esc(link)}" style="background:#173f35;color:#fff;padding:10px 16px;border-radius:6px;text-decoration:none">Open job board</a></p>` : ""}</div>`;
+
+/** Alert YOU (NOTIFY_TO) about something that happened. Fire-and-forget. */
+export function notify(event, job, extra = {}) {
+  const c = cfg();
+  if (!c.events.includes(event)) return;
+  const j = job.title + (job.customer_name ? ` (${job.customer_name})` : "");
+  const map = {
+    job_created: [`New job: ${j}`, "A new job was created", [["Job", job.title], ["Customer", job.customer_name], ["Phone", job.customer_phone], ["Address", job.address], ["Priority", job.priority], ["Due", job.due_date]]],
+    job_moved: [`Job moved to ${STATUS_LABELS[job.status]}: ${j}`, `Job moved: ${STATUS_LABELS[extra.from]} → ${STATUS_LABELS[job.status]}`, [["Job", job.title], ["Customer", job.customer_name]]],
+    task_added: [`Task added on ${j}`, "New task added", [["Job", job.title], ["Task", extra.task?.title], ["Due", extra.task?.due_date]]],
+    task_completed: [`Task completed on ${j}`, "Task completed", [["Job", job.title], ["Task", extra.task?.title], ["Tasks done", extra.progress]]],
+  };
+  const m = map[event]; if (!m) return;
+  const rows = m[2].filter(([, v]) => v);
+  const text = m[1] + "\n\n" + rows.map(([k, v]) => `${k}: ${v}`).join("\n") + (c.baseUrl ? `\n\n${c.baseUrl}` : "");
+  send({ jobId: job.id, kind: event, to: c.notifyTo, subject: m[0], text, html: wrap(m[1], rows, c.baseUrl) });
+}
+
+/** Email the CUSTOMER a free-text update (manual, from the job screen). */
+export function emailCustomer(job, message, subject) {
+  const sub = subject || `Update on your job: ${job.title}`;
+  return send({ jobId: job.id, kind: "customer_update", to: job.customer_email, subject: sub, text: message,
+    html: `<div style="font-family:system-ui,Segoe UI,Arial,sans-serif;max-width:560px;margin:auto;color:#1b2421;white-space:pre-wrap">${esc(message)}</div>` });
+}
+
+/** Sign-in code email. The code is only in the body, never in the subject or the email log. */
+export function sendLoginCode(user, code) {
+  const text = `Your sign-in code is ${code}\n\nIt expires in 10 minutes. If you didn't try to sign in, you can ignore this email and your account stays safe.`;
+  const html = `<div style="font-family:system-ui,Segoe UI,Arial,sans-serif;max-width:480px;margin:auto;color:#1b2421"><p>Your sign-in code is</p><p style="font-size:34px;letter-spacing:8px;font-weight:700;margin:8px 0;color:#173f35">${esc(code)}</p><p style="color:#5b6661">It expires in 10 minutes. If you didn't try to sign in, you can ignore this email.</p></div>`;
+  return send({ kind: "login_otp", to: user.email, subject: "Your Job Board sign-in code", text, html });
+}

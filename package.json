@@ -28,7 +28,8 @@
     "web-vitals": "^1.1.2"
   },
   "scripts": {
-    "start": "react-scripts start --openssl-legacy-provider",
+    "start": "node dev.mjs",
+    "start:old": "react-scripts start --openssl-legacy-provider",
     "build": "CI=false react-scripts --openssl-legacy-provider build",
     "test": "react-scripts test",
     "eject": "react-scripts eject"

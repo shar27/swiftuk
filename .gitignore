@@ -21,3 +21,16 @@
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
+
+# job portal secrets and data
+/portal/.env
+/portal/data/
+/portal/templates/
+/docs/
+
+/portal/*jobs*.json
+/portal/PH1pqWel*
+/portal/data/*.db
+/portal/company-export-*.xlsx
+__pycache__/
+*.pyc

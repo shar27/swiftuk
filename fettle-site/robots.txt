@@ -1,0 +1,6 @@
+User-agent: *
+Allow: /
+Disallow: /thank-you.html
+Disallow: /admin
+
+Sitemap: https://propertyinspectionsuk.co.uk/sitemap.xml

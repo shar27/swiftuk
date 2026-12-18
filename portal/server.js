@@ -1,0 +1,320 @@
+import http from "node:http";
+import fs from "node:fs";
+import path from "node:path";
+import crypto from "node:crypto";
+import { fileURLToPath } from "node:url";
+import { db, STATUSES, board, getJob, moveJob } from "./db.js";
+import { notify, emailCustomer, sendLoginCode } from "./email.js";
+import * as auth from "./auth.js";
+import * as acc from "./accounting.js";
+import * as insp from "./inspections.js";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const COOKIE = "jb_session";
+/** Mount point, e.g. "/admin" when served under the website's address. Empty when standalone. */
+const BASE = (process.env.BASE_PATH || "").replace(/\/+$/, "");
+
+/* ---------- auth plumbing ---------- */
+const cookie = (val, maxAge) => `${COOKIE}=${val}; HttpOnly; SameSite=Strict; Path=${BASE || "/"}; Max-Age=${maxAge}${process.env.COOKIE_SECURE === "1" ? "; Secure" : ""}`;
+const tokenOf = (req) => { const m = (req.headers.cookie || "").split(/;\s*/).find((c) => c.startsWith(COOKIE + "=")); return m ? m.slice(COOKIE.length + 1) : ""; };
+const currentUser = (req) => auth.sessionUser(tokenOf(req));
+const clientIp = (req) => (process.env.TRUST_PROXY === "1" && (req.headers["x-forwarded-for"] || "").split(",")[0].trim()) || req.socket.remoteAddress || "?";
+
+// 5 failures / 15 min per key (we key on both IP and username).
+const fails = new Map();
+const locked = (k) => { const a = fails.get(k); return !!a && a.reset > Date.now() && a.n >= 5; };
+function addFail(k) {
+  const now = Date.now(), a = fails.get(k);
+  if (fails.size > 5000) for (const [key, v] of fails) if (v.reset < now) fails.delete(key);
+  if (!a || a.reset < now) fails.set(k, { n: 1, reset: now + 15 * 60000 }); else a.n++;
+}
+
+// First run: create the initial admin from env if there are no users yet.
+if (auth.userCount() === 0) {
+  const { ADMIN_USERNAME: u, ADMIN_EMAIL: e, ADMIN_PASSWORD: p } = process.env;
+  if (u && e && p) { try { await auth.createUser({ username: u, email: e, password: p }); console.log(`Created first user "${u}" from .env. You can now remove ADMIN_PASSWORD from .env.`); } catch (x) { console.error("Could not create first user:", x.message); } }
+  else if (process.argv[1] === fileURLToPath(import.meta.url)) console.warn("No account yet. Open /admin in your browser and it will ask you to create one.");
+}
+
+/* ---------- helpers ---------- */
+class HttpError extends Error { constructor(code, msg) { super(msg); this.code = code; } }
+const str = (v, max, { required = false, name = "field" } = {}) => {
+  const s = typeof v === "string" ? v.trim() : v == null ? "" : String(v).trim();
+  if (required && !s) throw new HttpError(400, `${name} is required`);
+  if (s.length > max) throw new HttpError(400, `${name} is too long (max ${max})`);
+  return s;
+};
+const dateStr = (v, name) => { const s = str(v, 10, { name }); if (s && !/^\d{4}-\d{2}-\d{2}$/.test(s)) throw new HttpError(400, `${name} must be YYYY-MM-DD`); return s; };
+const emailStr = (v) => { const s = str(v, 200, { name: "email" }); if (s && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s)) throw new HttpError(400, "Customer email looks invalid"); return s; };
+const PRIORITIES = ["low", "normal", "high", "urgent"];
+
+function readBody(req, limit = 100_000) {
+  return new Promise((resolve, reject) => {
+    let size = 0; const chunks = [];
+    req.on("data", (c) => { size += c.length; if (size > limit) { reject(new HttpError(413, "Request too large")); req.destroy(); } else chunks.push(c); });
+    req.on("end", () => { if (!chunks.length) return resolve({}); try { const j = JSON.parse(Buffer.concat(chunks).toString()); resolve(j && typeof j === "object" ? j : {}); } catch { reject(new HttpError(400, "Invalid JSON")); } });
+    req.on("error", reject);
+  });
+}
+function readRaw(req, limit = 40_000_000) {
+  return new Promise((resolve, reject) => {
+    let size = 0; const chunks = [];
+    req.on("data", (c) => { size += c.length; if (size > limit) { reject(new HttpError(413, "That file is too large")); req.destroy(); } else chunks.push(c); });
+    req.on("end", () => resolve(Buffer.concat(chunks))); req.on("error", reject);
+  });
+}
+const json = (res, code, data, headers = {}) => { res.writeHead(code, { "Content-Type": "application/json", "Cache-Control": "no-store", ...headers }); res.end(JSON.stringify(data)); };
+const jobFields = (b, partial = false) => {
+  const out = {};
+  const has = (k) => !partial || k in b;
+  if (has("title")) out.title = str(b.title, 140, { required: true, name: "Title" });
+  if (has("customer_name")) out.customer_name = str(b.customer_name, 120, { name: "Customer name" });
+  if (has("customer_phone")) out.customer_phone = str(b.customer_phone, 40, { name: "Phone" });
+  if (has("customer_email")) out.customer_email = emailStr(b.customer_email);
+  if (has("address")) out.address = str(b.address, 300, { name: "Address" });
+  if (has("description")) out.description = str(b.description, 4000, { name: "Description" });
+  if (has("due_date")) out.due_date = dateStr(b.due_date, "Due date");
+  if (has("priority")) { const p = str(b.priority || "normal", 10); if (!PRIORITIES.includes(p)) throw new HttpError(400, "Bad priority"); out.priority = p; }
+  return out;
+};
+const need = (id, what = "Job") => { const j = getJob(id); if (!j) throw new HttpError(404, `${what} not found`); return j; };
+
+/* ---------- routes ---------- */
+const routes = [];
+const route = (method, pattern, fn, { open = false, limit, raw = false } = {}) => routes.push({ method, re: new RegExp(`^${pattern}$`), fn, open, limit, raw });
+
+const GENERIC_BAD = "Wrong username or password";
+async function issueCode(user) {
+  const { id, code } = auth.startChallenge(user.id);
+  const r = await sendLoginCode(user, code);
+  if (r.status === "skipped") console.log(`[no email service] sign-in code for "${user.username}": ${code}  (set RESEND_API_KEY to email it)`);
+  else if (!r.ok) { auth.dropChallenge(id); throw new HttpError(502, "We couldn’t send your sign-in code. Please try again shortly."); }
+  return id;
+}
+
+// First run only: with no accounts yet, /admin offers to create yours. Closed for good once one exists.
+route("GET", "/api/setup", (req, res) => json(res, 200, { needed: auth.userCount() === 0 }), { open: true });
+route("POST", "/api/setup", async (req, res, _m, b) => {
+  const ip = clientIp(req);
+  if (locked("ip:" + ip)) throw new HttpError(429, "Too many attempts. Try again in 15 minutes.");
+  if (auth.userCount() > 0) throw new HttpError(403, "Setup is already complete. Please sign in.");
+  if (b.password !== b.confirm) throw new HttpError(400, "The two passwords don’t match");
+  let id;
+  try { id = await auth.createFirstUser({ username: String(b.username || "").trim(), email: String(b.email || "").trim(), password: b.password }); }
+  catch (e) { addFail("ip:" + ip); throw new HttpError(400, e.message); }
+  if (id == null) throw new HttpError(403, "Setup is already complete. Please sign in.");
+  console.log(`Account "${String(b.username).trim()}" created through /admin setup.`);
+  // They just chose the password in this browser, so sign them straight in. Every later sign-in uses the emailed code.
+  json(res, 200, { ok: true }, { "Set-Cookie": cookie(auth.createSession(id), auth.SESSION_MS / 1000) });
+}, { open: true });
+
+// Step 1: username + password. Correct credentials trigger an emailed code; nothing is signed in yet.
+route("POST", "/api/login", async (req, res, _m, b) => {
+  const ip = clientIp(req), name = String(b.username || "").trim().toLowerCase().slice(0, 64);
+  if (locked("ip:" + ip) || locked("u:" + name)) throw new HttpError(429, "Too many attempts. Try again in 15 minutes.");
+  const user = auth.findUser(name);
+  const ok = await auth.verifyPassword(String(b.password || "").slice(0, 200), user ? user.password_hash : auth.DUMMY_HASH);
+  if (!user || !ok) { addFail("ip:" + ip); addFail("u:" + name); throw new HttpError(401, GENERIC_BAD); }
+  json(res, 200, { challenge: await issueCode(user), emailHint: auth.maskEmail(user.email) });
+}, { open: true });
+
+// Step 2: the emailed code. Only now do we create a session.
+route("POST", "/api/login/verify", (req, res, _m, b) => {
+  const ip = clientIp(req);
+  if (locked("ip:" + ip)) throw new HttpError(429, "Too many attempts. Try again in 15 minutes.");
+  const r = auth.checkChallenge(b.challenge, b.code);
+  if (r.error) { addFail("ip:" + ip); throw Object.assign(new HttpError(401, r.error), { fatal: !!r.fatal }); }
+  fails.delete("ip:" + ip);
+  json(res, 200, { ok: true }, { "Set-Cookie": cookie(auth.createSession(r.userId), auth.SESSION_MS / 1000) });
+}, { open: true });
+
+route("POST", "/api/login/resend", async (req, res, _m, b) => {
+  const ip = clientIp(req);
+  if (locked("ip:" + ip)) throw new HttpError(429, "Too many attempts. Try again in 15 minutes.");
+  const r = auth.resendChallenge(b.challenge);
+  if (r.error) throw Object.assign(new HttpError(r.error === "expired" ? 401 : 429, r.error === "expired" ? "That sign-in has expired. Please start again." : r.error), { fatal: r.error === "expired" || !!r.fatal });
+  const user = db.prepare("SELECT * FROM users WHERE id = ?").get(r.userId);
+  const sent = await sendLoginCode(user, r.code);
+  if (sent.status === "skipped") console.log(`[no email service] sign-in code for "${user.username}": ${r.code}`);
+  else if (!sent.ok) throw new HttpError(502, "We couldn’t send your sign-in code. Please try again shortly.");
+  json(res, 200, { ok: true });
+}, { open: true });
+
+route("POST", "/api/logout", (req, res) => { auth.deleteSession(tokenOf(req)); json(res, 200, { ok: true }, { "Set-Cookie": cookie("", 0) }); }, { open: true });
+route("GET", "/api/me", (req, res) => { const u = currentUser(req); json(res, 200, { authenticated: !!u, username: u?.username }); }, { open: true });
+
+route("GET", "/api/board", (req, res) => json(res, 200, { statuses: STATUSES, jobs: board(), emailEnabled: !!process.env.RESEND_API_KEY, notifyTo: process.env.NOTIFY_TO || "" }));
+
+route("POST", "/api/jobs", (req, res, _m, b) => {
+  const f = jobFields(b);
+  const r = db.prepare(`INSERT INTO jobs (title, customer_name, customer_phone, customer_email, address, description, due_date, priority)
+    VALUES (?,?,?,?,?,?,?,?)`).run(f.title, f.customer_name, f.customer_phone, f.customer_email, f.address, f.description, f.due_date, f.priority || "normal");
+  const id = Number(r.lastInsertRowid);
+  moveJob(id, "new", 0);
+  const job = getJob(id);
+  notify("job_created", job);
+  json(res, 201, job);
+});
+
+route("PATCH", "/api/jobs/(\\d+)", (req, res, m, b) => {
+  const id = Number(m[1]); need(id);
+  const f = jobFields(b, true), keys = Object.keys(f);
+  if (keys.length) db.prepare(`UPDATE jobs SET ${keys.map((k) => `${k} = ?`).join(", ")}, updated_at = datetime('now') WHERE id = ?`).run(...keys.map((k) => f[k]), id);
+  json(res, 200, getJob(id));
+});
+
+route("POST", "/api/jobs/(\\d+)/move", (req, res, m, b) => {
+  const id = Number(m[1]), before = need(id);
+  if (!STATUSES.includes(b.status)) throw new HttpError(400, "Bad status");
+  moveJob(id, b.status, Number.isInteger(b.index) ? b.index : undefined);
+  const job = getJob(id);
+  if (before.status !== job.status) notify("job_moved", job, { from: before.status });
+  json(res, 200, job);
+});
+
+route("DELETE", "/api/jobs/(\\d+)", (req, res, m) => { need(Number(m[1])); db.prepare("DELETE FROM jobs WHERE id = ?").run(Number(m[1])); json(res, 200, { ok: true }); });
+
+route("POST", "/api/jobs/(\\d+)/tasks", (req, res, m, b) => {
+  const job = need(Number(m[1]));
+  const title = str(b.title, 200, { required: true, name: "Task" }), due = dateStr(b.due_date, "Due date");
+  const r = db.prepare("INSERT INTO tasks (job_id, title, due_date) VALUES (?,?,?)").run(job.id, title, due);
+  const task = db.prepare("SELECT * FROM tasks WHERE id = ?").get(r.lastInsertRowid);
+  notify("task_added", job, { task });
+  json(res, 201, { ...task, done: false });
+});
+
+route("PATCH", "/api/tasks/(\\d+)", (req, res, m, b) => {
+  const t = db.prepare("SELECT * FROM tasks WHERE id = ?").get(Number(m[1]));
+  if (!t) throw new HttpError(404, "Task not found");
+  const title = "title" in b ? str(b.title, 200, { required: true, name: "Task" }) : t.title;
+  const due = "due_date" in b ? dateStr(b.due_date, "Due date") : t.due_date;
+  const done = "done" in b ? (b.done ? 1 : 0) : t.done;
+  db.prepare("UPDATE tasks SET title = ?, due_date = ?, done = ? WHERE id = ?").run(title, due, done, t.id);
+  const updated = db.prepare("SELECT * FROM tasks WHERE id = ?").get(t.id);
+  if (!t.done && done) {
+    const job = getJob(t.job_id);
+    notify("task_completed", job, { task: updated, progress: `${job.tasks.filter((x) => x.done).length}/${job.tasks.length}` });
+  }
+  json(res, 200, { ...updated, done: !!updated.done });
+});
+
+route("DELETE", "/api/tasks/(\\d+)", (req, res, m) => { db.prepare("DELETE FROM tasks WHERE id = ?").run(Number(m[1])); json(res, 200, { ok: true }); });
+
+route("GET", "/api/jobs/(\\d+)/emails", (req, res, m) => json(res, 200, db.prepare("SELECT id, kind, to_addr, subject, status, detail, created_at FROM emails WHERE job_id = ? ORDER BY id DESC LIMIT 50").all(Number(m[1]))));
+
+route("POST", "/api/jobs/(\\d+)/email", async (req, res, m, b) => {
+  const job = need(Number(m[1]));
+  if (!job.customer_email) throw new HttpError(400, "This job has no customer email");
+  const message = str(b.message, 5000, { required: true, name: "Message" });
+  const r = await emailCustomer(job, message, str(b.subject, 200, { name: "Subject" }));
+  json(res, r.ok ? 200 : 502, r);
+});
+
+/* ---------- accounting ---------- */
+const fail = (msg, code = 400) => { throw new HttpError(code, msg); };
+const baseUrl = () => (process.env.BASE_URL || "").replace(/\/+$/, "");
+const q = (url, k) => new URL(url, "http://x").searchParams.get(k) || "";
+const rangeOf = (req) => ({ from: q(req.url, "from"), to: q(req.url, "to") });
+const idOf = (m) => Number(m[1]);
+const invoiceFull = (inv) => ({ ...inv, payments: acc.paymentsOf(inv.id), link: acc.invoiceUrl(inv, baseUrl()) });
+const download = (res, name, text) => { res.writeHead(200, { "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": `attachment; filename="${name}"`, "Cache-Control": "no-store" }); res.end(text); };
+
+route("GET", "/api/acc/meta", (req, res) => json(res, 200, { categories: acc.CATEGORIES, settings: acc.getSettings() }));
+route("PUT", "/api/acc/settings", (req, res, _m, b) => json(res, 200, { settings: acc.saveSettings(b, fail) }));
+
+route("GET", "/api/acc/invoices", (req, res) => json(res, 200, { invoices: acc.listInvoices() }));
+route("GET", "/api/acc/invoices/(\\d+)", (req, res, m) => { const i = acc.loadInvoice(idOf(m)); if (!i) fail("Invoice not found", 404); json(res, 200, { invoice: invoiceFull(i) }); });
+route("POST", "/api/acc/invoices", (req, res, _m, b) => json(res, 201, { invoice: invoiceFull(acc.createInvoice(b, fail)) }));
+route("PATCH", "/api/acc/invoices/(\\d+)", (req, res, m, b) => json(res, 200, { invoice: invoiceFull(acc.updateInvoice(idOf(m), b, fail)) }));
+route("DELETE", "/api/acc/invoices/(\\d+)", (req, res, m) => { acc.deleteDraft(idOf(m), fail); json(res, 200, { ok: true }); });
+route("POST", "/api/acc/invoices/(\\d+)/issue", (req, res, m) => json(res, 200, { invoice: invoiceFull(acc.issueInvoice(idOf(m), fail)) }));
+route("POST", "/api/acc/invoices/(\\d+)/void", (req, res, m) => json(res, 200, { invoice: invoiceFull(acc.voidInvoice(idOf(m), fail)) }));
+route("POST", "/api/acc/invoices/(\\d+)/payments", (req, res, m, b) => json(res, 200, { invoice: invoiceFull(acc.recordPayment(idOf(m), b, fail)) }));
+route("POST", "/api/acc/invoices/(\\d+)/send", async (req, res, m) => {
+  const id = idOf(m);
+  acc.issueInvoice(id, fail);                                  // sending a draft issues it first
+  const r = await acc.emailInvoice(id, baseUrl(), fail);
+  json(res, 200, { invoice: invoiceFull(acc.loadInvoice(id)), email: { ok: r.ok, status: r.status, detail: r.detail } });
+});
+
+route("GET", "/api/acc/transactions", (req, res) => json(res, 200, { transactions: acc.listTransactions({ ...rangeOf(req), uncategorised: q(req.url, "uncategorised") === "1" }) }));
+route("POST", "/api/acc/transactions", (req, res, _m, b) => json(res, 201, { id: acc.createTransaction(b, fail) }));
+route("PATCH", "/api/acc/transactions/(\\d+)", (req, res, m, b) => { acc.updateTransaction(idOf(m), b, fail); json(res, 200, { ok: true }); });
+route("DELETE", "/api/acc/transactions/(\\d+)", (req, res, m) => { if (!acc.deleteTransaction(idOf(m))) fail("Transaction not found", 404); json(res, 200, { ok: true }); });
+route("POST", "/api/acc/transactions/import", (req, res, _m, b) => json(res, 200, acc.importTransactions(b.rows, fail)), { limit: 2_000_000 });
+
+route("GET", "/api/acc/report", (req, res) => { const { from, to } = rangeOf(req); json(res, 200, { report: acc.report(from, to, fail) }); });
+route("GET", "/api/acc/export/transactions", (req, res) => { const { from, to } = rangeOf(req); download(res, "transactions.csv", acc.transactionsCsv(from, to)); });
+route("GET", "/api/acc/export/invoices", (req, res) => download(res, "invoices.csv", acc.invoicesCsv()));
+
+/* ---------- inspection reports ---------- */
+route("POST", "/api/inspections/inspect", (req, res, _m, buf) => json(res, 200, insp.inspectPdf(buf, fail)), { raw: true, limit: 40_000_000 });
+route("POST", "/api/inspections/template", (req, res, _m, buf) => json(res, 201, insp.importTemplate(buf, fail)), { raw: true, limit: 40_000_000 });
+route("POST", "/api/inspections/generate", (req, res, _m, b) => json(res, 201, { report: insp.generate(b, fail) }));
+route("GET", "/api/inspections", (req, res) => json(res, 200, { reports: insp.listReports() }));
+route("DELETE", "/api/inspections/(\\d+)", (req, res, m) => { if (!insp.deleteReport(Number(m[1]))) fail("Report not found", 404); json(res, 200, { ok: true }); });
+route("GET", "/api/inspections/(\\d+)/download", (req, res, m) => {
+  const f = insp.getReportFile(Number(m[1])); if (!f) fail("Report not found", 404);
+  res.writeHead(200, { "Content-Type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "Content-Disposition": `attachment; filename="${f.filename.replace(/[^\w .-]/g, "_")}"`, "Cache-Control": "no-store" });
+  res.end(f.data);
+});
+
+/* ---------- static ---------- */
+const FILES = { "/": "index.html", "/index.html": "index.html", "/app.js": "app.js", "/style.css": "style.css", "/login": "login.html", "/login.js": "login.js",
+  "/inspections": "inspections.html", "/inspections.js": "inspections.js", "/accounting": "accounting.html", "/accounting.js": "accounting.js", "/ui.js": "ui.js", "/invoice.css": "invoice.css", "/invoice.js": "invoice.js" };
+const GATED = new Set(["index.html", "app.js", "accounting.html", "accounting.js", "inspections.html", "inspections.js", "ui.js"]);
+const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8" };
+const SEC = {
+  "Content-Security-Policy": "default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+  "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "X-Robots-Tag": "noindex, nofollow",
+};
+
+export const server = http.createServer(async (req, res) => {
+  for (const [k, v] of Object.entries(SEC)) res.setHeader(k, v);
+  try {
+    const url = new URL(req.url, "http://x");
+    let pathname = url.pathname;
+    if (BASE) {
+      if (pathname === BASE) { res.writeHead(302, { Location: BASE + "/" }); return res.end(); }
+      if (!pathname.startsWith(BASE + "/")) throw new HttpError(404, "Not found");
+      pathname = pathname.slice(BASE.length);
+    }
+    if (pathname.startsWith("/api/")) {
+      const r = routes.find((r) => r.method === req.method && r.re.test(pathname));
+      if (!r) throw new HttpError(404, "Not found");
+      if (!r.open && !currentUser(req)) throw new HttpError(401, "Not logged in");
+      // CSRF defence in depth (cookie is SameSite=Strict too): state-changing calls must be JSON, which cross-site forms cannot send.
+      // File uploads must use a file content type (a cross-site <form> can't send these), everything else must be JSON.
+      const ct = req.headers["content-type"] || "";
+      if (req.method !== "GET" && !(r.raw ? /^application\/(pdf|octet-stream|vnd\.openxmlformats-officedocument\.wordprocessingml\.document)\b/.test(ct) : ct.startsWith("application/json"))) throw new HttpError(415, r.raw ? "Upload the file as a PDF or Word document" : "JSON only");
+      const body = req.method === "GET" ? {} : r.raw ? await readRaw(req, r.limit) : await readBody(req, r.limit);
+      return await r.fn(req, res, pathname.match(r.re), body);
+    }
+    const inv$ = req.method === "GET" && pathname.match(/^\/i\/([A-Za-z0-9_-]{20,64})$/);
+    if (inv$) {
+      const inv = acc.loadInvoiceByToken(inv$[1]);
+      const signedInNow = !!currentUser(req);
+      if (!inv || (inv.status === "draft" && !signedInNow)) throw new HttpError(404, "Not found");
+      res.writeHead(200, { "Content-Type": TYPES[".html"], "Cache-Control": "no-store" });
+      return res.end(acc.renderInvoicePage(inv, BASE, { preview: inv.status === "draft" }));
+    }
+    const f = req.method === "GET" && FILES[pathname];
+    if (!f) throw new HttpError(404, "Not found");
+    // Gate the app shell: signed-out visitors go to /login, signed-in ones skip it.
+    const signedIn = !!currentUser(req);
+    if (!signedIn && GATED.has(f)) { res.writeHead(302, { Location: BASE + "/login" }); return res.end(); }
+    if (signedIn && f === "login.html") { res.writeHead(302, { Location: BASE + "/" }); return res.end(); }
+    res.writeHead(200, { "Content-Type": TYPES[path.extname(f)], "Cache-Control": "no-cache" });
+    const file = path.join(here, "public", f);
+    if (f.endsWith(".html")) return res.end(fs.readFileSync(file, "utf8").replaceAll("__BASE__", BASE));
+    fs.createReadStream(file).pipe(res);
+  } catch (e) {
+    if (e instanceof HttpError) return json(res, e.code, { error: e.message, ...(e.fatal ? { restart: true } : {}) });
+    console.error(e); json(res, 500, { error: "Something went wrong" });
+  }
+});
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const port = Number(process.env.PORT) || 3000;
+  server.listen(port, () => console.log(`Job board running on http://localhost:${port}  (email: ${process.env.RESEND_API_KEY ? "Resend enabled" : "NOT sending, no RESEND_API_KEY"})`));
+}
