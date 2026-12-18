@@ -23,6 +23,14 @@ http.createServer((req, res) => {
     up.on("error", () => { res.writeHead(502, { "Content-Type": "text/plain" }); res.end("The job board isn't running. Check the [portal] messages in the terminal."); });
     req.pipe(up); return;
   }
+  if (req.url === "/api/enquiry") {                      // the website form; on Cloudflare this is functions/api/enquiry.js
+    const chunks = []; req.on("data", (c) => chunks.push(c)); req.on("end", async () => {
+      const { onRequest, onRequestPost } = await import("./fettle-site/functions/api/enquiry.js");
+      const request = new Request(`http://${req.headers.host}${req.url}`, { method: req.method, headers: req.headers, ...(req.method === "POST" ? { body: Buffer.concat(chunks) } : {}) });
+      const r = await (req.method === "POST" ? onRequestPost({ request, env: process.env }) : onRequest());
+      res.writeHead(r.status, Object.fromEntries(r.headers)); res.end(await r.text());
+    }); return;
+  }
   let p = decodeURIComponent(new URL(req.url, "http://x").pathname);
   let f = path.normalize(path.join(siteDir, p));
   if (!f.startsWith(siteDir)) { res.writeHead(403).end(); return; }

@@ -52,3 +52,9 @@ matters); repairs/maintenance is the follow-on service. Primary CTA everywhere: 
 New pages: `property-inspection-reports.html`, `inspection-reports-for-letting-agents.html`, `inspection-reports-for-solicitors.html`.
 Search demand is small (property inspection ~880/mo, report ~260/mo, near-zero competition), so growth comes from direct outreach
 to agencies and law firms, not from Google alone. Claims to confirm before launch: "fully insured", "same-day replies", price confirmed before the visit.
+
+## Enquiry form (Cloudflare Pages + Resend)
+The quote forms post to `/api/enquiry` (`functions/api/enquiry.js`), which emails the enquiry through Resend.
+Set these in Cloudflare → Pages project → Settings → Variables and Secrets (never in the repo):
+- `RESEND_API_KEY` (encrypt it), `ENQUIRY_FROM` (an address on a domain verified in Resend), `ENQUIRY_TO` (the inbox that receives enquiries).
+In the Pages build settings set the root directory to `fettle-site`, no build command. Not yet tested on Cloudflare.

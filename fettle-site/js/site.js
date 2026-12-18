@@ -10,7 +10,6 @@
     sticky: ADS_ID + "/R7cjCMncm6MaEK3chdQp",
     lead: ADS_ID + "/2aQiCM_c0rkaEK3chdQp"
   };
-  var EMAILJS = { service: "service_go85cgq", template: "template_zjh82na", key: "n3cGJxtvclpiQjFrD" };
 
   var $ = function (s, c) { return (c || document).querySelector(s); };
   var $$ = function (s, c) { return Array.prototype.slice.call((c || document).querySelectorAll(s)); };
@@ -69,10 +68,10 @@
       new FormData(form).forEach(function (v, k) { p[k] = v; });
       delete p.website;
       p.subject = "Quote request — " + (p.user_enquiry || "general");
-      fetch("https://api.emailjs.com/api/v1.0/email/send", {
+      fetch("/api/enquiry", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ service_id: EMAILJS.service, template_id: EMAILJS.template, user_id: EMAILJS.key, template_params: p })
+        body: JSON.stringify(p)
       }).then(function (r) {
         if (!r.ok) throw new Error(r.status);
         location.href = "/thank-you.html";
