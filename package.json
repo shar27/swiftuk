@@ -5,6 +5,7 @@
   "description": "Property Inspections UK: static website (fettle-site/) and admin portal (portal/). Run both with npm start.",
   "scripts": {
     "start": "node dev.mjs",
+    "build": "echo \"Static site: nothing to build\"",
     "test": "cd portal && npm test"
   }
 }
