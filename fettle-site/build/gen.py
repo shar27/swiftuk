@@ -87,7 +87,7 @@ def head(title, desc, path, schema=None, extra=""):
 <meta property="og:title" content="{html.escape(title)}"><meta property="og:description" content="{html.escape(desc)}">
 <meta property="og:url" content="{SITE}/{path}"><meta property="og:image" content="{SITE}/img/og.png">
 <meta name="twitter:card" content="summary_large_image">
-<link rel="icon" href="img/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="img/favicon.svg" type="image/svg+xml"><link rel="icon" href="img/icon-192.png" sizes="192x192" type="image/png"><link rel="shortcut icon" href="/favicon.ico">
 <link rel="apple-touch-icon" href="img/apple-touch-icon.png">
 <link rel="manifest" href="site.webmanifest">
 <link rel="stylesheet" href="css/style.css">
