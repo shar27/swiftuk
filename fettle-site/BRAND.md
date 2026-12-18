@@ -55,6 +55,6 @@ to agencies and law firms, not from Google alone. Claims to confirm before launc
 
 ## Enquiry form (Cloudflare Workers + Resend)
 The quote forms post to `/api/enquiry` (`functions/api/enquiry.js`), which emails the enquiry through Resend.
-Set these in Cloudflare → Workers & Pages → property-inspections-uk → Settings → Variables and Secrets (never in the repo):
+Set these in Cloudflare → Workers & Pages → swiftuk → Settings → Variables and Secrets (never in the repo):
 - `RESEND_API_KEY` (encrypt it), `ENQUIRY_FROM` (an address on a domain verified in Resend), `ENQUIRY_TO` (the inbox that receives enquiries).
 Deploys as a Worker with static assets (`fettle-site/wrangler.jsonc`, `worker.js`, `.assetsignore`). In the Cloudflare git build settings set the root directory to `fettle-site`, no build command, deploy command `npx wrangler deploy`. Not yet tested on Cloudflare.
