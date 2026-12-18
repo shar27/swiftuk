@@ -433,11 +433,9 @@ def city_page(t):
     n, slug = t["name"], t["slug"]; path = f"property-maintenance-{slug}/"; a = t["areas"]
     title = f"Property Maintenance in {n} | Property Inspections UK"
     if len(title) > 60: title = f"Property Maintenance in {n} | Inspections UK"
-    desc = ""
-    for k in (3, 2, 1):
-        desc = f"Property maintenance in {n}: repairs, decorating, cleaning and landlord turnarounds across {join_list(a[:k])}. Free quotes. Call {PHONE}."
-        if len(desc) <= 160: break
-    faq = [(f"Which parts of {n} do you cover?", f"We cover {n}, including {join_list(a)}, and the surrounding areas. Not sure? Add your postcode to the quote form and we'll confirm."),
+    desc = f"Property maintenance across all of {n}: repairs, decorating, cleaning and landlord turnarounds. Free quotes, fully insured. Call {PHONE}."
+    if len(desc) > 160: desc = f"Property maintenance across all of {n}: repairs, decorating, cleaning and landlord turnarounds. Free quotes. Call {PHONE}."
+    faq = [(f"Which parts of {n} do you cover?", f"We cover all of {n} and the surrounding areas. Not sure about yours? Add your postcode to the quote form and we'll confirm."),
            (t["q"], t["a"]),
            (f"How do I get a free quote in {n}?", f"Fill in the quote form on this page or call {PHONE}. Tell us what needs doing; a photo or two helps. Quotes are free and come with no obligation.")]
     faq_html = "".join(f"<details><summary>{html.escape(q)}</summary><p>{html.escape(an)}</p></details>" for q, an in faq)
@@ -449,13 +447,12 @@ def city_page(t):
         {"@type": "ListItem", "position": 2, "name": "Areas", "item": SITE + "/areas/"},
         {"@type": "ListItem", "position": 3, "name": n, "item": f"{SITE}/{path}"}]},
       {"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": q, "acceptedAnswer": {"@type": "Answer", "text": an}} for q, an in faq]}]
-    chips = "".join(f"<li>{html.escape(x)}</li>" for x in a)
     nearby = "".join(f'<li><a href="property-maintenance-{x}/">{BY_SLUG[x]["name"]}</a></li>' for x in t["nearby"])
     svc = "".join(f"<li>{I['check']}<span>{tt}</span></li>" for _, tt, _d in SERVICES)
     p = head(title, desc, path, schema) + header("") + f"""
 <section class="page-hero"><div class="wrap"><p class="crumbs"><a href="index.html">Home</a> / <a href="areas/">Areas</a> / {html.escape(n)}</p>
 <p class="eyebrow" style="color:var(--accent)">{html.escape(t["group"])}</p><h1>Property maintenance in {html.escape(n)}</h1>
-<p class="lead">Repairs, upkeep and turnarounds for landlords, agents, businesses and homeowners in {html.escape(n)}, from {html.escape(a[0])} to {html.escape(a[1])} and beyond. Free quotes, fully insured.</p>
+<p class="lead">Repairs, upkeep and turnarounds for landlords, agents, businesses and homeowners across all of {html.escape(n)} and the surrounding areas. Free quotes, fully insured.</p>
 <div class="cta-row" style="margin-top:1.5rem"><a class="btn btn-primary" href="#quote">Book an inspection report in {html.escape(n)}</a><a class="btn btn-ghost on-dark" href="tel:{TEL}">{PHONE}</a></div></div></section>
 
 <section class="section alt"><div class="wrap split">
@@ -467,8 +464,7 @@ def city_page(t):
 <div><p class="eyebrow">Property in {html.escape(n)}</p><h2>What {html.escape(n)} properties tend to need</h2>
 <p>{html.escape(t["housing"])}</p><p>{html.escape(t["issues"])}</p></div>
 <aside class="card facts"><h3>{html.escape(n)} at a glance</h3><dl>
-<dt>Local authority</dt><dd>{html.escape(t["council"])}</dd><dt>Postcode areas</dt><dd>{html.escape(t["postcodes"])}</dd>
-<dt>Areas we cover</dt><dd><ul class="chips tight">{chips}</ul></dd></dl></aside></div></section>
+<dt>Local authority</dt><dd>{html.escape(t["council"])}</dd><dt>Coverage</dt><dd>All of {html.escape(n)} and the surrounding areas</dd></dl></aside></div></section>
 
 <section class="section alt"><div class="wrap split rev">
 <div><p class="eyebrow">Landlords &amp; agents</p><h2>Letting property in {html.escape(n)}</h2><p>{html.escape(t["landlord"])}</p>
@@ -499,14 +495,14 @@ for sl, nm in LOC_SLUGS.items():
       f"Inspection reports in {nm}", t["group"], f"Property inspection reports in {nm}.",
       f"Periodic, mid-tenancy, void and client-property inspections in {nm}, each finding photographed and numbered.",
       f"In {nm}", f"Inspections across {nm}.",
-      f"We inspect properties in {nm}, including {join_list(a[:4])}, for letting agents and solicitors. Local repairs can be quoted from the same findings.",
-      ["Periodic and mid-tenancy inspections", "Void property checks", "Court of Protection and client property reports", f"Coverage of {join_list(a[:3])} and nearby", "Repairs quoted from the same findings"],
-      COMMON_FAQ[:1] + [(f"Which parts of {nm} do you cover?", f"We cover {nm}, including {join_list(a)}. Add the postcode when you book and we will confirm timings.")] + COMMON_FAQ[2:3],
+      f"We inspect properties across all of {nm} for letting agents and solicitors. Local repairs can be quoted from the same findings.",
+      ["Periodic and mid-tenancy inspections", "Void property checks", "Court of Protection and client property reports", f"All of {nm} and the surrounding areas", "Repairs quoted from the same findings"],
+      COMMON_FAQ[:1] + [(f"Which parts of {nm} do you cover?", f"We cover all of {nm} and the surrounding areas. Add the postcode when you book and we will confirm timings.")] + COMMON_FAQ[2:3],
       f"Property inspection reports in {nm}", f"Book an inspection in {nm}", f"Book an inspection in {nm}", "Send the address and who the report is for.", f"Inspection report, {nm}")
 
 groups = "".join(
     f'<section class="section{" alt" if i % 2 else ""}"><div class="wrap"><h2>{g}</h2><div class="grid g3">' +
-    "".join(f'<a class="card area-card" href="property-maintenance-{t["slug"]}/"><h3>{t["name"]}</h3><p>{", ".join(t["areas"][:4])}…</p></a>' for t in TOWNS if t["group"] == g) +
+    "".join(f'<a class="card area-card" href="property-maintenance-{t["slug"]}/"><h3>{t["name"]}</h3><p>All of {t["name"]} and nearby</p></a>' for t in TOWNS if t["group"] == g) +
     "</div></div></section>" for i, g in enumerate(GROUP_ORDER))
 hub = head("Areas We Cover | Property Inspections UK", "Property repairs, maintenance and landlord services across the UK. Find your town or city, or call 0333 360 6113 to check we cover you.", "areas/", [SCHEMA_BIZ])
 hub += header("areas/") + f"""
