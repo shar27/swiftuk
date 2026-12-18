@@ -82,5 +82,26 @@
     });
   });
 
+  /* ---- scroll animations (skipped for visitors who ask for reduced motion) ---- */
+  var hdr = $("header.site");
+  if (hdr) {
+    var onScroll = function () { hdr.classList.toggle("scrolled", window.scrollY > 8); };
+    window.addEventListener("scroll", onScroll, { passive: true }); onScroll();
+  }
+  if ("IntersectionObserver" in window && window.matchMedia("(prefers-reduced-motion: no-preference)").matches) {
+    var targets = $$("main .section .head, main .card, main .step, main .work, main .cta-row, main .prose > h2, main .contact-grid > *");
+    var io = new IntersectionObserver(function (entries) {
+      entries.forEach(function (e) { if (e.isIntersecting) { e.target.classList.add("in"); io.unobserve(e.target); } });
+    }, { rootMargin: "0px 0px -8% 0px", threshold: 0.08 });
+    var vh = window.innerHeight;
+    targets.forEach(function (el) {
+      if (el.closest(".hero")) return;                              // the hero has its own entrance
+      if (el.getBoundingClientRect().top < vh) return;              // already on screen: leave it alone, no flash
+      var sibs = el.parentElement ? Array.prototype.filter.call(el.parentElement.children, function (c) { return c.className === el.className; }) : [el];
+      el.style.setProperty("--d", Math.min(sibs.indexOf(el), 5) * 0.08 + "s");
+      el.classList.add("rv"); io.observe(el);
+    });
+  }
+
   var y = $("#year"); if (y) y.textContent = new Date().getFullYear();
 })();

@@ -201,6 +201,27 @@ footer ul{list-style:none;margin:0;padding:0;display:grid;gap:.5rem}
   .hero-grid>div:first-child>:nth-child(n+4){animation-delay:.3s}
   .hero-card{animation-delay:.2s}
 }
+/* scroll animations: classes are added by js/site.js, so with no JavaScript everything just shows */
+@media(prefers-reduced-motion:no-preference){
+  html{scroll-behavior:smooth}
+  .rv{opacity:0;translate:0 26px;transition:opacity .7s cubic-bezier(.2,.7,.2,1) var(--d,0s),translate .7s cubic-bezier(.2,.7,.2,1) var(--d,0s)}
+  .rv.in{opacity:1;translate:0 0}
+  .rv.in.card{transition:opacity .7s cubic-bezier(.2,.7,.2,1) var(--d,0s),translate .2s ease-out,box-shadow .2s ease-out}
+  header.site{transition:box-shadow .25s ease-out}
+  header.site.scrolled{box-shadow:0 6px 20px rgba(11,27,58,.10)}
+  .brand svg path:last-child{stroke-dasharray:20;stroke-dashoffset:20;animation:tick .6s .45s ease-out forwards}
+  .brand svg circle.gs{transform-box:fill-box;transform-origin:center;animation:pop .45s .25s cubic-bezier(.3,1.6,.5,1) backwards}
+  @keyframes tick{to{stroke-dashoffset:0}}
+  @keyframes pop{from{scale:0}to{scale:1}}
+  .btn-primary{animation:nudge 4s 3s ease-in-out infinite}
+  .btn-primary:hover,.btn-primary:active{animation:none}
+  @keyframes nudge{0%,92%,100%{box-shadow:0 4px 14px rgba(255,106,26,.35)}96%{box-shadow:0 4px 14px rgba(255,106,26,.35),0 0 0 8px rgba(255,106,26,.18)}}
+  .card .ico{transition:scale .25s cubic-bezier(.3,1.5,.5,1),background-color .2s ease-out}
+  .step b,.step .num{transition:scale .25s cubic-bezier(.3,1.5,.5,1)}
+}
+@media(prefers-reduced-motion:no-preference) and (hover:hover){
+  .card:hover .ico{scale:1.1;background:var(--accent);color:var(--navy)}
+}
 /* reduced motion: no travel, scale or blur; opacity fades stay so state changes still read */
 @media(prefers-reduced-motion:reduce){*,::before,::after{translate:none!important;scale:none!important;animation:none!important;scroll-behavior:auto!important}}
 
