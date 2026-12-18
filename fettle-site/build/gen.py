@@ -378,7 +378,7 @@ inspect_page("inspection-reports-for-solicitors.html", "Property Inspection Repo
 
 # ---------------------------------------------------------------- KEYWORD PAGES (one page per search)
 SERVICE_PAGES = [
- ("court-of-protection-property-inspection-report.html", "Court of Protection Property Inspection Report | Inspections UK",
+ ("court-of-protection-property-inspection-report.html", "Court of Protection Property Inspection Report | PIUK",
   "Court of Protection property inspection reports for solicitors and deputies: dated, photographed and numbered findings you can file. Call 0333 360 6113.",
   "Court of Protection", "For solicitors and deputies", "Court of Protection property inspection reports.",
   "A factual, dated record of a client's property, with a photograph for every finding, so you can show how it has been kept and what needs doing.",
