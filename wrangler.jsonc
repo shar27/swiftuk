@@ -1,11 +1,11 @@
 {
   "name": "swiftuk",
-  "main": "worker.js",
+  "main": "fettle-site/worker.js",
   "compatibility_date": "2026-12-01",
   "workers_dev": true,
   "preview_urls": false,
   "assets": {
-    "directory": ".",
+    "directory": "./fettle-site",
     "binding": "ASSETS",
     "html_handling": "auto-trailing-slash",
     "not_found_handling": "404-page",
