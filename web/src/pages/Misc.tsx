@@ -53,7 +53,7 @@ export function PrivacyPage() {
           <h1>Privacy &amp; cookies</h1>
           <p>Last updated: December 2026.</p>
           <h2>Who we are</h2>
-          <p>Property Inspections UK is a trading name of Swift UK Property Investments Ltd (company number 15244665), based in High Wycombe. We are the controller of personal data collected on this website and through our work. Contact: <a href={`mailto:${EMAIL}`}>{EMAIL}</a> or {PHONE}.</p>
+          <p>Property Inspections UK is a trading name of Swift UK Property Investments Ltd (company number 15244665). We are the controller of personal data collected on this website and through our work. Contact: <a href={`mailto:${EMAIL}`}>{EMAIL}</a> or {PHONE}.</p>
           <h2>What we collect and why</h2>
           <p>When you send an enquiry we collect your name, phone number, email, postcode and your message. We use this only to reply, quote and carry out work you ask for. Our lawful basis is taking steps at your request before a contract, and our legitimate interest in running our business.</p>
           <p>When we carry out an inspection we also record details of the property, such as its address, photographs and written findings, and the name and contact details of the person who instructed us. We use these to produce the report and send it to the person who asked for it, and to keep an accurate record of the work.</p>

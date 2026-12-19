@@ -99,7 +99,6 @@ export const SCHEMA_BIZ = {
   telephone: "+443333606113",
   email: EMAIL,
   priceRange: "Free quotes",
-  address: { "@type": "PostalAddress", addressLocality: "High Wycombe", addressRegion: "Buckinghamshire", addressCountry: "GB" },
   areaServed: { "@type": "Country", name: "United Kingdom" },
   openingHoursSpecification: {
     "@type": "OpeningHoursSpecification",
