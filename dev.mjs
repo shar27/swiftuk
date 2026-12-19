@@ -1,5 +1,5 @@
 // One command, one address: `npm start` from the project root.
-//   Website    -> http://localhost:8080          (fettle-site/, static files)
+//   Website    -> http://localhost:8080          (web/dist, built by `npm run build`)
 //   Job board  -> http://localhost:8080/admin    (portal/, has its own sign-in)
 // The job board runs privately on an internal port and is reached only through /admin.
 import http from "node:http";
@@ -9,7 +9,8 @@ import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 const root = path.dirname(fileURLToPath(import.meta.url));
-const siteDir = path.join(root, "fettle-site");
+const siteDir = path.join(root, "web", "dist");
+if (!fs.existsSync(path.join(siteDir, "index.html"))) { console.error("The website is not built yet. Run: npm run build"); process.exit(1); }
 const SITE_PORT = Number(process.env.SITE_PORT) || 8080;
 const PORTAL_PORT = Number(process.env.PORTAL_PORT) || 3000;
 
@@ -25,7 +26,7 @@ http.createServer((req, res) => {
   }
   if (req.url === "/api/enquiry") {                      // the website form; on Cloudflare this is functions/api/enquiry.js
     const chunks = []; req.on("data", (c) => chunks.push(c)); req.on("end", async () => {
-      const { onRequest, onRequestPost } = await import("./fettle-site/functions/api/enquiry.js");
+      const { onRequest, onRequestPost } = await import("./worker/enquiry.js");
       const request = new Request(`http://${req.headers.host}${req.url}`, { method: req.method, headers: req.headers, ...(req.method === "POST" ? { body: Buffer.concat(chunks) } : {}) });
       const r = await (req.method === "POST" ? onRequestPost({ request, env: process.env }) : onRequest());
       res.writeHead(r.status, Object.fromEntries(r.headers)); res.end(await r.text());

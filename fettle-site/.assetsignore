@@ -1,6 +1,0 @@
-# Not public: source, build scripts and config
-worker.js
-.assetsignore
-functions
-build
-BRAND.md

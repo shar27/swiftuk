@@ -2,10 +2,11 @@
   "name": "property-inspections-uk",
   "version": "1.0.0",
   "private": true,
-  "description": "Property Inspections UK: static website (fettle-site/) and admin portal (portal/). Run both with npm start.",
+  "description": "Property Inspections UK: React website (web/) and admin portal (portal/). Run both with npm start.",
   "scripts": {
-    "start": "node dev.mjs",
-    "build": "echo \"Static site: nothing to build\"",
+    "start": "npm run build && node dev.mjs",
+    "serve": "node dev.mjs",
+    "build": "npm ci --prefix web && npm run build --prefix web",
     "test": "cd portal && npm test"
   }
 }
