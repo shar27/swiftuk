@@ -205,3 +205,5 @@ table.rep th{font-weight:500}table.rep tr.sub th,table.rep tr.sub td{font-weight
 .aicard>div{flex:1 1 260px;display:grid;gap:2px}.aicard span{color:#6a4a00;font-size:.9rem}
 .aicard .alt{font-size:.85rem;color:#6a4a00}
 .err{color:#b3261e}
+.pillrow{display:flex;gap:.35rem;flex-wrap:wrap}.sub{color:var(--muted);font-size:.8rem}
+.kv{display:grid;grid-template-columns:max-content 1fr;gap:.25rem 1rem;margin:.6rem 0}.kv dt{color:var(--muted)}.kv dd{margin:0}

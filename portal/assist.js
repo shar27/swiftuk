@@ -98,3 +98,47 @@ export async function categorise(lines) {
   }
   return out;
 }
+
+/* ---------- 3. a pasted enquiry email or message -> the fields of a lead ---------- */
+const LEAD_KEYS = ["name", "email", "phone", "address", "service", "message", "source"];
+export async function extractLead(raw) {
+  const pasted = String(raw || "").trim().slice(0, 6000);
+  if (pasted.length < 10) throw new Error("Paste the enquiry first");
+  const str = { type: "string" };
+  const out = await askJson(SYSTEM,
+    `Below is an enquiry a small UK property inspection and maintenance business received (an email, a marketplace notification, or a note of a call). ` +
+    `Pull out the customer's details. Use "" for anything not stated; never invent anything. "message" is what they actually want, in their words, shortened if long. ` +
+    `"service" is a short label like "Mid-tenancy inspection" or "Plumbing repair". "source" is where it came from: website, checkatrade, bark, mybuilder, ratedpeople, phone, email, referral or other. ` +
+    `Ignore the marketplace's own address, phone and email; use the customer's.\n\nENQUIRY:\n${pasted}`,
+    { type: "object", additionalProperties: false, required: LEAD_KEYS, properties: { ...Object.fromEntries(LEAD_KEYS.map((k) => [k, str])), source: { type: "string", enum: ["website", "checkatrade", "bark", "mybuilder", "ratedpeople", "phone", "email", "referral", "other"] } } }, 2000);
+  return Object.fromEntries(LEAD_KEYS.map((k) => [k, String(out[k] ?? "").slice(0, k === "message" ? 4000 : 300)]));
+}
+
+/** A multi-turn conversation that must answer with JSON matching `schema` (used by the website chat). */
+export async function chatJson(system, messages, schema) {
+  const c = await client();
+  let res;
+  try {
+    res = await c.messages.create({ model: process.env.CHAT_MODEL || process.env.ASSIST_MODEL || "claude-haiku-5-5", max_tokens: 900, system,
+      output_config: { effort: "low", format: { type: "json_schema", schema } }, messages });
+  } catch { throw new Error("chat unavailable"); }
+  if (res.stop_reason === "refusal" || res.stop_reason === "max_tokens") throw new Error("chat unavailable");
+  const text = res.content.find((b) => b.type === "text")?.text;
+  try { return JSON.parse(text); } catch { throw new Error("chat unavailable"); }
+}
+
+/* ---------- 4. a personalised first outreach email ---------- */
+export async function draftOutreach(l) {
+  const facts = [["Company", l.company], ["Contact", l.name], ["Website", l.website], ["What we know", l.note], ["Area", l.address], ["Likely need", l.service]].filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`).join("\n");
+  const out = await askJson(SYSTEM,
+    `Write a short first email from Property Inspections UK to a business that might use us. Property Inspections UK does photo-led property inspection reports ` +
+    `(a numbered list of findings, each with a photo, in a Word document) for letting agents (periodic, mid-tenancy, vacant/void inspections) and for solicitors (including Court of Protection and client property matters), covers the whole UK, ` +
+    `and also does repairs and maintenance. Reports are a factual record, not a survey, valuation or legal advice.\n\n` +
+    `Rules: 90 to 130 words. Plain, warm, respectful of their time, no hype and no jargon. Use ONLY the facts below about them; never invent anything about their business (no compliments about things not listed). ` +
+    `If a fact is thin, keep the opening general rather than guessing. Address the contact by first name if known, otherwise "Hi there". One clear, low-pressure ask: offer to send a free sample report. ` +
+    `Do not include a signature, sign-off, links or placeholders like [name]; a sign-off is added automatically. The subject must be short, specific and not salesy.\n\n${facts}`,
+    { type: "object", additionalProperties: false, required: ["subject", "body"], properties: { subject: { type: "string" }, body: { type: "string" } } }, 1500);
+  const subject = String(out.subject || "").replace(/[\u0000-\u001f]+/g, " ").trim().slice(0, 150), body = String(out.body || "").replace(/\r\n?/g, "\n").trim().slice(0, 4000);
+  if (!subject || !body || /\[[^\]]*\]/.test(body)) throw new Error("The AI didn’t produce a usable draft. Try again.");
+  return { subject, body };
+}

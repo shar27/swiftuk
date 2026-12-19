@@ -1,5 +1,6 @@
 import { Link } from "react-router";
 import { BY_SLUG, FAQ, PHONE, SCHEMA_BIZ, SERVICES, TEL, TOP_TOWNS, WORK, faqSchema } from "../content";
+import { ChatWidget } from "../components/ChatWidget";
 import { Icon } from "../components/Icon";
 import { QuoteForm } from "../components/QuoteForm";
 import { Seo } from "../components/Seo";
@@ -152,6 +153,7 @@ export default function HomePage() {
           </div>
         </div>
       </section>
+      <ChatWidget />
     </>
   );
 }

@@ -10,6 +10,9 @@ import * as acc from "./accounting.js";
 import * as insp from "./inspections.js";
 import * as bank from "./revolut.js";
 import * as assist from "./assist.js";
+import * as leads from "./leads.js";
+import * as chat from "./chat.js";
+import * as outreach from "./outreach.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const COOKIE = "jb_session";
@@ -257,6 +260,41 @@ route("POST", "/api/assist/categories", async (req, res) => {
   json(res, 200, { total: lines.length, ai: assist.available(), suggestions: found.map((f) => ({ ...f, date: by.get(f.id).date, description: by.get(f.id).description, amount_pence: by.get(f.id).amount_pence })) });
 });
 route("POST", "/api/acc/transactions/categorise", (req, res, _m, b) => json(res, 200, acc.categoriseMany(b?.items, fail)));
+route("POST", "/api/assist/lead", async (req, res, _m, b) => {
+  if (!assist.available()) fail("The AI helper isn’t switched on", 404);
+  try { json(res, 200, { lead: await assist.extractLead(b?.text) }); } catch (e) { fail(e.message, 502); }
+});
+route("GET", "/api/leads", (req, res) => { const u = new URL(req.url, "http://x"); json(res, 200, { ...leads.list({ status: u.searchParams.get("status") || "", q: u.searchParams.get("q") || "", kind: u.searchParams.get("kind") || "" }), statuses: leads.STATUSES, sources: leads.SOURCES }); });
+route("POST", "/api/leads", (req, res, _m, b) => json(res, 201, { lead: leads.get(leads.create(b, fail).id) }));
+route("PATCH", "/api/leads/(\\d+)", (req, res, m, b) => json(res, 200, { lead: leads.update(idOf(m), b, fail) }));
+route("DELETE", "/api/leads/(\\d+)", (req, res, m) => { if (!leads.remove(idOf(m))) fail("Lead not found", 404); json(res, 200, { ok: true }); });
+route("POST", "/api/leads/(\\d+)/convert", (req, res, m) => json(res, 200, leads.convertToJob(idOf(m), fail)));
+// The website's enquiry form posts here (server to server). Needs LEADS_SECRET; without it the endpoint doesn't exist.
+route("POST", "/api/leads/intake", (req, res, _m, b) => {
+  const secret = process.env.LEADS_SECRET || "";
+  const given = String(req.headers.authorization || "").replace(/^Bearer\s+/i, "");
+  const ok = secret.length >= 16 && given.length === secret.length && crypto.timingSafeEqual(Buffer.from(given), Buffer.from(secret));
+  if (!secret) fail("Not found", 404);
+  if (!ok) fail("Not allowed", 401);
+  const r = leads.create({ source: "website", name: b.name, email: b.email, phone: b.phone, address: b.postcode ? `Postcode ${b.postcode}` : b.address, service: b.service, message: b.message }, fail, { dedupe: true });
+  if (!r.duplicate) notify("lead_created", leads.get(r.id));
+  json(res, 200, { ok: true, id: r.id, duplicate: r.duplicate });
+}, { open: true, limit: 30_000 });
+// The website chat assistant. Only the site's own worker may call this (shared secret); it passes the visitor's IP for rate limiting.
+route("POST", "/api/public/chat", async (req, res, _m, b) => {
+  if (!chat.enabled()) fail("Not found", 404);
+  if (!chat.secretOk(req.headers.authorization)) fail("Not allowed", 401);
+  const r = await chat.turn({ messages: b?.messages, ip: String(req.headers["x-visitor-ip"] || "").slice(0, 64) }, notify);
+  json(res, r.status, r.body);
+}, { open: true, limit: 12_000 });
+route("GET", "/api/outreach", (req, res) => json(res, 200, outreach.status()));
+route("POST", "/api/outreach/prospects", (req, res, _m, b) => json(res, 200, outreach.addProspects(b?.rows, fail)), { limit: 200_000 });
+route("POST", "/api/outreach/(\\d+)/draft", async (req, res, m) => json(res, 200, { lead: await outreach.draft(idOf(m), fail) }));
+route("PUT", "/api/outreach/(\\d+)/draft", (req, res, m, b) => json(res, 200, { lead: outreach.saveDraft(idOf(m), b, fail) }));
+route("POST", "/api/outreach/(\\d+)/send", async (req, res, m) => json(res, 200, { lead: await outreach.sendFirst(idOf(m), fail) }));
+route("POST", "/api/outreach/(\\d+)/stop", (req, res, m, b) => json(res, 200, { lead: outreach.stop(idOf(m), b?.how, fail) }));
+route("GET", "/api/outreach/(\\d+)/history", (req, res, m) => json(res, 200, { emails: outreach.history(idOf(m)) }));
+route("POST", "/api/outreach/run", async (req, res) => json(res, 200, await outreach.runFollowups()));
 route("GET", "/api/bank", (req, res) => json(res, 200, { bank: bank.status() }));
 route("POST", "/api/bank/sync", async (req, res, _m, b) => {
   if (!bank.configured()) fail("The Revolut API key isn’t set up yet");
@@ -284,7 +322,7 @@ route("GET", "/api/inspections/(\\d+)/download", (req, res, m) => {
 /* ---------- static ---------- */
 // The admin front end is a React app built by `npm run build` into web/dist: one HTML shell for every page, plus hashed files under /assets.
 const DIST = process.env.WEB_DIST || path.join(here, "web", "dist");
-const APP_PAGES = new Set(["/", "/index.html", "/login", "/inspections", "/accounting"]);
+const APP_PAGES = new Set(["/", "/index.html", "/login", "/inspections", "/leads", "/accounting"]);
 // Served to the public invoice page (rendered by accounting.js), so they stay as plain files.
 const PUBLIC_FILES = { "/invoice.css": "invoice.css", "/invoice.js": "invoice.js" };
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".map": "application/json" };
@@ -313,6 +351,15 @@ export const server = http.createServer(async (req, res) => {
       if (req.method !== "GET" && !(r.raw ? /^application\/(pdf|octet-stream|vnd\.openxmlformats-officedocument\.wordprocessingml\.document)\b/.test(ct) : ct.startsWith("application/json"))) throw new HttpError(415, r.raw ? "Upload the file as a PDF or Word document" : "JSON only");
       const body = req.method === "GET" ? {} : r.raw ? await readRaw(req, r.limit) : await readBody(req, r.limit);
       return await r.fn(req, res, pathname.match(r.re), body);
+    }
+    const unsub$ = pathname.match(/^\/u\/([A-Za-z0-9_-]{20,40})$/);
+    if (unsub$ && (req.method === "GET" || req.method === "POST")) {
+      // GET only shows a button (mail scanners open links); the POST, or the mail app's one-click POST, does the unsubscribing.
+      const done = req.method === "POST" ? outreach.unsubscribe(unsub$[1]) : null;
+      const page = (h) => `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Email preferences</title><body style="font-family:system-ui,Arial,sans-serif;max-width:480px;margin:12vh auto;padding:0 20px;color:#1b2421">${h}</body>`;
+      res.writeHead(200, { "Content-Type": TYPES[".html"], "Cache-Control": "no-store" });
+      return res.end(req.method === "POST" ? page(done ? "<h1>You're unsubscribed</h1><p>We won't email you again. Sorry to have bothered you.</p>" : "<h1>Link not recognised</h1><p>This link has expired or isn't valid.</p>")
+        : page(`<h1>Stop these emails?</h1><p>Press the button and Property Inspections UK won't email you again.</p><form method="post"><button style="font-size:16px;padding:10px 18px">Unsubscribe me</button></form>`));
     }
     const inv$ = req.method === "GET" && pathname.match(/^\/i\/([A-Za-z0-9_-]{20,64})$/);
     if (inv$) {
@@ -354,4 +401,5 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const port = Number(process.env.PORT) || 3000;
   server.listen(port, () => console.log(`Job board running on http://localhost:${port}  (email: ${process.env.RESEND_API_KEY ? "Resend enabled" : "NOT sending, no RESEND_API_KEY"}, Revolut: ${bank.configured() ? (process.env.REVOLUT_ENV === "sandbox" ? "sandbox" : "live") : "off"})`));
   bank.startSchedule();
+outreach.startSchedule();
 }

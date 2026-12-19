@@ -39,3 +39,11 @@ export interface Scan {
   createdIso?: string; dateIso?: string; dateText?: string; preparedFor?: string;
 }
 export interface InspectionReport { id: number; address: string; iteration: number; date_text: string; created_at: string; source: string; filename: string }
+
+export interface Lead {
+  id: number; source: string; status: string; name: string; email: string; phone: string; address: string; service: string; message: string;
+  value_pence: number; follow_up: string; note: string; lost_reason: string; job_id: number | null; created_at: string; updated_at: string;
+  company: string; website: string; kind: "inbound" | "outreach"; o_state: string; o_step: number; o_next: string; o_subject: string; o_body: string;
+}
+export interface LeadList { leads: Lead[]; counts: Record<string, number>; statuses: string[]; sources: string[] }
+export interface OutreachStatus { ready: boolean; sender: string; reply_to: string; per_day: number; sent_today: number; due: number; followups: boolean; ai: boolean; gaps: number[] }

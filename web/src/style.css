@@ -296,3 +296,23 @@ footer ul{list-style:none;margin:0;padding:0;display:grid;gap:.5rem}
 .page-hero .hero2 h1{max-width:20ch}
 @media(min-width:960px){.hero2{grid-template-columns:1.15fr .85fr;gap:3.5rem}}
 @media(max-width:959px){.hero2 .rep{transform:none;max-width:none}}
+
+/* Chat helper (home page) */
+.chat{position:fixed;right:16px;bottom:16px;z-index:60;display:flex;flex-direction:column;align-items:flex-end;gap:10px}
+.chat-fab{background:var(--accent);color:var(--navy);border:0;border-radius:999px;padding:.85rem 1.3rem;font:700 1rem var(--sans);box-shadow:var(--shadow);cursor:pointer}
+.chat-fab:hover{background:var(--accent-d)}
+.chat-panel{width:min(380px,calc(100vw - 32px));max-height:min(560px,calc(100vh - 110px));display:flex;flex-direction:column;background:#fff;border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--shadow);overflow:hidden}
+.chat-panel header{display:flex;justify-content:space-between;align-items:center;background:var(--navy);color:#fff;padding:.7rem 1rem}
+.chat-panel header button{background:none;border:0;color:#fff;font-size:1.5rem;line-height:1;cursor:pointer}
+.chat-log{flex:1;overflow:auto;padding:.8rem;display:flex;flex-direction:column;gap:.5rem;min-height:180px}
+.chat-log p{margin:0;padding:.55rem .75rem;border-radius:12px;max-width:88%;white-space:pre-wrap;font-size:.95rem;line-height:1.4}
+.chat-log .assistant{background:var(--tint);color:var(--text);align-self:flex-start}
+.chat-log .user{background:var(--navy);color:#fff;align-self:flex-end}
+.chat-log .note{align-self:center;background:#D8F0DF;color:#1c5a2e;font-size:.85rem}
+.chat-panel form{display:flex;gap:.4rem;padding:.6rem;border-top:1px solid var(--line)}
+.chat-panel input{flex:1;min-width:0;font:inherit;padding:.6rem .7rem;border:1.5px solid var(--line);border-radius:10px}
+.chat-panel form button{background:var(--navy);color:#fff;border:0;border-radius:10px;padding:0 1rem;font-weight:700;cursor:pointer}
+.chat-panel form button:disabled{opacity:.5;cursor:default}
+.chat-panel small{display:block;padding:0 .8rem .7rem;color:var(--muted)}
+@media print{.chat{display:none}}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}

@@ -7,6 +7,7 @@ import { BASE } from "./lib";
 import AccountingPage from "./pages/Accounting";
 import InspectionsPage from "./pages/Inspections";
 import JobsPage from "./pages/Jobs";
+import LeadsPage from "./pages/Leads";
 import LoginPage from "./pages/Login";
 import { ToastProvider } from "./toast";
 import "./style.css";
@@ -21,6 +22,7 @@ createRoot(document.getElementById("root")!).render(
             <Route element={<RequireAuth><Outlet /></RequireAuth>}>
               <Route path="/" element={<JobsPage />} />
               <Route path="/inspections" element={<InspectionsPage />} />
+              <Route path="/leads" element={<LeadsPage />} />
               <Route path="/accounting" element={<AccountingPage />} />
             </Route>
             <Route path="*" element={<Navigate to="/" replace />} />
