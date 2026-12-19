@@ -313,20 +313,44 @@ export function deleteTransaction(id, fail) {
   return db.prepare("DELETE FROM transactions WHERE id = ?").run(id).changes;
 }
 
+/** Which issued invoice does this bank text mention? Only returns one if it's unambiguous. */
+function invoiceMentioned(text, issued) {
+  const hits = new Set();
+  for (const inv of issued) {
+    const core = String(inv.number || "").replace(/[^A-Za-z0-9]/g, ""); if (!core) continue;
+    // "INV-0001", "inv0001" and "INV 0001" all count; "INV-00012" and "XINV-0001" don't.
+    const pattern = core.replace(/[A-Za-z]\d/g, (m) => `${m[0]}[\\s._-]*${m[1]}`).replace(/\d[A-Za-z]/g, (m) => `${m[0]}[\\s._-]*${m[1]}`);
+    if (new RegExp(`(?<![A-Za-z0-9])${pattern}(?!\\d)`, "i").test(text)) hits.add(inv.id);
+  }
+  return hits.size === 1 ? [...hits][0] : null;
+}
+
+/** The one issued invoice this bank text names, if the money is a payment that fits what's still owed; else null. */
+export function matchInvoice(text, amountPence) {
+  if (!(amountPence > 0)) return null;
+  const issued = listInvoices().filter((i) => i.status === "issued");   // judge "which invoice" among all, so a mention of a paid one stays ambiguous
+  const inv = issued.find((i) => i.id === invoiceMentioned(text, issued));
+  return inv && amountPence <= inv.balance_pence ? inv.id : null;
+}
+
 export function importTransactions(rows, fail) {
   if (!Array.isArray(rows) || !rows.length) fail("No rows to import");
   if (rows.length > 5000) fail("Please import 5,000 rows or fewer at a time");
-  const seen = new Map(), ins = db.prepare("INSERT OR IGNORE INTO transactions (date, description, amount_pence, fingerprint) VALUES (?,?,?,?)");
+  const seen = new Map(), ins = db.prepare("INSERT OR IGNORE INTO transactions (date, description, amount_pence, category, invoice_id, fingerprint) VALUES (?,?,?,?,?,?)");
   return tx(() => {
-    let added = 0;
+    let added = 0, matched = 0;
     rows.forEach((r, i) => {
       const date = String(r?.date ?? ""), desc = String(r?.description ?? "").trim().slice(0, 300), amt = r?.amount_pence;
+      const ref = String(r?.reference ?? "").trim().slice(0, 140);
       if (!isDate(date)) fail(`Row ${i + 1}: the date isn’t valid`);
       if (!isPence(amt) || amt === 0) fail(`Row ${i + 1}: the amount isn’t valid`);
       const base = `${date}|${amt}|${desc.toLowerCase()}`, n = (seen.get(base) || 0) + 1; seen.set(base, n);   // two identical coffees on one day are two rows
-      added += ins.run(date, desc, amt, crypto.createHash("sha1").update(`${base}#${n}`).digest("hex")).changes;
+      const fp = crypto.createHash("sha1").update(`${base}#${n}`).digest("hex");   // the reference isn't part of it, so files with and without a reference column still de-duplicate
+      if (db.prepare("SELECT 1 FROM transactions WHERE fingerprint = ?").get(fp)) return;
+      const text = [desc, ref].filter(Boolean).join(" · ").slice(0, 300), inv = matchInvoice(`${desc} ${ref}`, amt);
+      if (ins.run(date, text, amt, inv ? "sales" : "", inv, fp).changes) { added++; if (inv) matched++; }
     });
-    return { added, skipped: rows.length - added };
+    return { added, matched, skipped: rows.length - added };
   });
 }
 

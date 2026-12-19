@@ -90,10 +90,30 @@ test("overdue invoices are flagged", async () => {
 
 test("bank import skips lines you already imported, but keeps genuine same-day duplicates", async () => {
   const rows = [{ date: "2031-05-01", description: "Costa", amount_pence: -350 }, { date: "2031-05-01", description: "Costa", amount_pence: -350 }, { date: "2031-05-02", description: "Customer pays", amount_pence: 12000 }];
-  assert.deepEqual((await call("POST", "/api/acc/transactions/import", { rows })).data, { added: 3, skipped: 0 });
-  assert.deepEqual((await call("POST", "/api/acc/transactions/import", { rows })).data, { added: 0, skipped: 3 });
+  assert.deepEqual((await call("POST", "/api/acc/transactions/import", { rows })).data, { added: 3, matched: 0, skipped: 0 });
+  assert.deepEqual((await call("POST", "/api/acc/transactions/import", { rows })).data, { added: 0, matched: 0, skipped: 3 });
   assert.equal((await call("POST", "/api/acc/transactions/import", { rows: [{ date: "2031-13-45", description: "x", amount_pence: 1 }] })).status, 400);
   assert.equal((await call("POST", "/api/acc/transactions/import", { rows: [{ date: "2031-05-01", description: "x", amount_pence: 1.5 }] })).status, 400);
+});
+
+test("CSV import matches a payment whose reference names one invoice, and keeps the reference", async () => {
+  const mk = async (qty) => (await call("POST", `/api/acc/invoices/${(await draft({ lines: [line("Job", 1, qty)] })).data.invoice.id}/issue`)).data.invoice;
+  const a = await mk(30000), b = await mk(40000);
+  const rows = [
+    { date: "2032-01-05", description: "From MRS A", reference: `payment ${a.number.toLowerCase()}`, amount_pence: 30000 },   // names a, fits
+    { date: "2032-01-05", description: "From MR B", reference: `${a.number} and ${b.number}`, amount_pence: 40000 },       // names two: leave alone
+    { date: "2032-01-06", description: "From MR C", reference: b.number, amount_pence: 99999 },                           // more than owed: leave alone
+    { date: "2032-01-06", description: "Fuel", reference: a.number, amount_pence: -2000 },                                // money out: never matched
+  ];
+  assert.deepEqual((await call("POST", "/api/acc/transactions/import", { rows })).data, { added: 4, matched: 1, skipped: 0 });
+  const got = (await call("GET", "/api/acc/transactions?from=2032-01-01&to=2032-01-31")).data.transactions;
+  const mrsA = got.find((t) => t.description.startsWith("From MRS A"));
+  assert.equal(mrsA.invoice_id, a.id); assert.equal(mrsA.category, "sales"); assert.match(mrsA.description, /payment inv/i);
+  assert.equal(got.filter((t) => t.invoice_id).length, 1);
+  assert.equal((await call("GET", `/api/acc/invoices/${a.id}`)).data.invoice.state, "paid");
+  // the same file again, with or without the reference column, adds nothing
+  assert.equal((await call("POST", "/api/acc/transactions/import", { rows })).data.added, 0);
+  assert.equal((await call("POST", "/api/acc/transactions/import", { rows: rows.map(({ reference, ...r }) => r) })).data.added, 0);
 });
 
 test("matching a bank line to an invoice pays it; unmatching reopens it; can't over-match", async () => {

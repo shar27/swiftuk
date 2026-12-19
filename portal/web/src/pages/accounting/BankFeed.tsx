@@ -21,9 +21,10 @@ export function BankFeed({ onSynced }: { onSynced: () => void }) {
   if (!bank.configured) {
     return (
       <details className="bankfeed">
-        <summary><b>Connect your Revolut bank feed</b> to pull payments in automatically</summary>
+        <summary><b>Automatic Revolut bank feed</b> (optional, needs a paid Revolut Business plan)</summary>
         <ol>
-          <li>In Revolut Business open the <b>API Console</b> and create an API key with <b>read-only</b> access to Accounts and Transactions (no payment permissions, no signing).</li>
+          <li>On the Free plan, use <b>Import bank CSV</b> instead: payments that mention an invoice number are matched for you.</li>
+          <li>On a paid plan, open the <b>API Console</b> in Revolut Business and create an API key with <b>read-only</b> access to Accounts and Transactions (no payment permissions, no signing).</li>
           <li>Add it to the portal’s environment as <code>REVOLUT_API_KEY</code> and restart.</li>
           <li>Payments that mention an invoice number (for example INV-0001) are matched to that invoice automatically.</li>
         </ol>

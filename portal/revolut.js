@@ -37,18 +37,6 @@ const pence = (n) => Math.round(Number(n) * 100);
 /** The UK calendar day of a timestamp (so a payment at 23:30 on the 31st isn't filed on the 1st). */
 const ukDay = (iso) => new Date(iso).toLocaleDateString("en-CA", { timeZone: "Europe/London" });
 
-/** Which issued invoice does this bank text mention? Only returns one if it's unambiguous. */
-function invoiceMentioned(text, issued) {
-  const hits = new Set();
-  for (const inv of issued) {
-    const core = String(inv.number || "").replace(/[^A-Za-z0-9]/g, ""); if (!core) continue;
-    // "INV-0001", "inv0001" and "INV 0001" all count; "INV-00012" and "XINV-0001" don't.
-    const pattern = core.replace(/[A-Za-z]\d/g, (m) => `${m[0]}[\\s._-]*${m[1]}`).replace(/\d[A-Za-z]/g, (m) => `${m[0]}[\\s._-]*${m[1]}`);
-    if (new RegExp(`(?<![A-Za-z0-9])${pattern}(?!\\d)`, "i").test(text)) hits.add(inv.id);
-  }
-  return hits.size === 1 ? [...hits][0] : null;
-}
-
 /** Turn one Revolut transaction into ledger rows (one per GBP leg we track, plus a row for any fee). */
 export function rowsFor(t, gbpAccounts) {
   if (t.state !== "completed") return { rows: [], skipped: 0 };
@@ -93,11 +81,9 @@ export function sync({ days } = {}) {
         const ins = db.prepare("INSERT OR IGNORE INTO transactions (date, description, amount_pence, category, invoice_id, source, external_id) VALUES (?,?,?,?,?,'revolut',?)");
         for (const r of found) {
           let invoiceId = null, category = r.category;
-          if (r.amount_pence > 0 && !db.prepare("SELECT 1 FROM transactions WHERE external_id = ?").get(r.external_id)) {
-            const issued = acc.listInvoices().filter((i) => i.status === "issued");   // judge "which invoice" among all, so a mention of a paid one stays ambiguous
-            const id = invoiceMentioned(`${r.description} ${r.reference}`, issued);
-            const inv = issued.find((i) => i.id === id);
-            if (inv && r.amount_pence <= inv.balance_pence) { invoiceId = inv.id; category = "sales"; }
+          if (!db.prepare("SELECT 1 FROM transactions WHERE external_id = ?").get(r.external_id)) {
+            invoiceId = acc.matchInvoice(`${r.description} ${r.reference}`, r.amount_pence);
+            if (invoiceId) category = "sales";
           }
           if (ins.run(r.date, r.description, r.amount_pence, category, invoiceId, r.external_id).changes) { added++; if (invoiceId) matched++; }
         }

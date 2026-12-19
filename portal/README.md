@@ -39,7 +39,9 @@ Two steps: **username + password**, then a **6-digit code emailed** to the accou
 
 ## Revolut bank feed
 
-The portal can pull payments from a Revolut Business account into Accounting → Transactions.
+On Revolut's Free plan there is no API, so import a statement CSV (Transactions → Import bank CSV). It understands Revolut Business exports: it uses the completed date, the Amount column, leaves out lines that aren't completed, and reads the Reference column. Any payment whose reference names one issued invoice (and fits what is owed) is matched to it. Fees aren't in that file, so add them by hand if you want them in the books.
+
+On a paid plan the portal can also pull payments from a Revolut Business account into Accounting → Transactions.
 
 1. In Revolut Business open the **API Console** and create an API key. Give it **read-only** access to Accounts and Transactions. Don't give it payment permissions and don't enable signing.
 2. Set `REVOLUT_API_KEY` (and `REVOLUT_ENV=sandbox` while testing) in the portal's environment, then restart.

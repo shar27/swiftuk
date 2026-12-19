@@ -154,21 +154,22 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
   const { toast, guard } = useToast();
   const [head, setHead] = useState<string[]>([]);
   const [rows, setRows] = useState<string[][]>([]);
-  const [map, setMap] = useState({ date: -1, desc: -1, amt: -1, inn: -1, out: -1 });
+  const [map, setMap] = useState({ date: -1, desc: -1, ref: -1, state: -1, amt: -1, inn: -1, out: -1 });
 
-  const { items, bad } = useMemo(() => {
-    const items: { date: string; description: string; amount_pence: number }[] = [], bad: number[] = [];
-    if (!head.length) return { items, bad };
+  const { items, bad, unsettled } = useMemo(() => {
+    const items: { date: string; description: string; reference: string; amount_pence: number }[] = [], bad: number[] = []; let unsettled = 0;
+    if (!head.length) return { items, bad, unsettled: 0 };
     rows.forEach((r, i) => {
-      const date = parseDate(r[map.date]), desc = (r[map.desc] || "").trim();
+      if (map.state >= 0) { const st = (r[map.state] || "").trim().toLowerCase(); if (st && st !== "completed" && st !== "complete") { unsettled++; return; } }   // pending, declined, reverted
+      const date = parseDate(r[map.date]), desc = (r[map.desc] || "").trim(), reference = map.ref >= 0 ? (r[map.ref] || "").trim() : "";
       let amt = map.amt >= 0 ? parseAmount(r[map.amt]) : null;
       if (amt == null && (map.inn >= 0 || map.out >= 0)) {
         const a = map.inn >= 0 ? parseAmount(r[map.inn]) : null, b = map.out >= 0 ? parseAmount(r[map.out]) : null;
         amt = (a || 0) - Math.abs(b || 0); if (!amt) amt = null;
       }
-      if (!date || amt == null || amt === 0) bad.push(i + 2); else items.push({ date, description: desc, amount_pence: amt });
+      if (!date || amt == null || amt === 0) bad.push(i + 2); else items.push({ date, description: desc, reference, amount_pence: amt });
     });
-    return { items, bad };
+    return { items, bad, unsettled };
   }, [head, rows, map]);
   const inn = items.filter((x) => x.amount_pence > 0).reduce((a, x) => a + x.amount_pence, 0);
   const outt = items.filter((x) => x.amount_pence < 0).reduce((a, x) => a - x.amount_pence, 0);
@@ -179,8 +180,11 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
     const all = parseCsv(await f.text());
     if (all.length < 2) throw new Error("That doesn’t look like a bank CSV (no rows found)");
     const h = all[0].map((x) => x.trim().replace(/^\uFEFF/, ""));
-    const am = find(h, "amount", "value");
-    setMap({ date: find(h, "date"), desc: find(h, "description", "details", "memo", "narrative", "reference", "name"), amt: am, inn: am >= 0 ? -1 : find(h, "paid in", "money in", "credit"), out: am >= 0 ? -1 : find(h, "paid out", "money out", "debit", "withdraw") });
+    const exact = (n: string) => h.findIndex((c) => c.toLowerCase() === n);
+    const am = exact("amount") >= 0 ? exact("amount") : find(h, "amount", "value");          // Revolut also has "Orig amount" and "Total amount"
+    const done = h.findIndex((c) => /complet/i.test(c) && /date/i.test(c));                  // Revolut: "Date completed (UTC)" beats "Date started (UTC)"
+    const dsc = find(h, "description", "details", "memo", "narrative", "name");
+    setMap({ date: done >= 0 ? done : find(h, "date"), desc: dsc >= 0 ? dsc : find(h, "reference"), ref: dsc >= 0 ? exact("reference") : -1, state: h.findIndex((c) => ["state", "status"].includes(c.toLowerCase())), amt: am, inn: am >= 0 ? -1 : find(h, "paid in", "money in", "credit"), out: am >= 0 ? -1 : find(h, "paid out", "money out", "debit", "withdraw") });
     setHead(h); setRows(all.slice(1));
   });
 
@@ -198,23 +202,23 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
       <div className="dlg">
         <header><h2 id="dlg-title">Import bank transactions</h2><button className="btn" type="button" onClick={onClose}>Close</button></header>
         <div className="body">
-          <p>Download a CSV from your online banking, then choose it here. Anything already imported is skipped, so overlapping files are safe.</p>
+          <p>Download a CSV from your online banking, then choose it here. Anything already imported is skipped, so overlapping files are safe. Payments whose reference contains an invoice number (like INV-0001) are matched to that invoice.</p>
           <Field id="imp-file" label="Bank CSV file"><input id="imp-file" type="file" accept=".csv,text/csv" onChange={onFile} /></Field>
           {head.length > 0 && (
             <div>
               <p className="hint">{`${rows.length} rows found. Tell me which column is which. Use either “Amount” (money out negative) or separate “Money in” and “Money out” columns.`}</p>
-              <div className="grid3">{col("m-date", "Date", "date", false)}{col("m-desc", "Description", "desc")}{col("m-amt", "Amount", "amt")}{col("m-in", "Money in", "inn")}{col("m-out", "Money out", "out")}</div>
+              <div className="grid3">{col("m-date", "Date", "date", false)}{col("m-desc", "Description", "desc")}{col("m-ref", "Reference", "ref")}{col("m-state", "Status (only completed)", "state")}{col("m-amt", "Amount", "amt")}{col("m-in", "Money in", "inn")}{col("m-out", "Money out", "out")}</div>
             </div>
           )}
           <div aria-live="polite">
             {head.length > 0 && (
               <>
-                <p><b>{`${items.length} transactions ready`}</b>{` · money in ${money(inn)} · money out ${money(outt)}`}{bad.length ? ` · ${bad.length} row${bad.length === 1 ? "" : "s"} skipped (no usable date or amount)` : ""}</p>
+                <p><b>{`${items.length} transactions ready`}</b>{` · money in ${money(inn)} · money out ${money(outt)}`}{bad.length ? ` · ${bad.length} row${bad.length === 1 ? "" : "s"} skipped (no usable date or amount)` : ""}{unsettled ? ` · ${unsettled} not completed, left out` : ""}</p>
                 <p className="hint">Check these against your bank statement. Money in should be positive and money out negative. If it’s the wrong way round, pick the other column setup above.</p>
-                <div className="tablewrap"><table><tbody>{items.slice(0, 5).map((x, i) => <tr key={i}><td>{fmtDate(x.date)}</td><td>{x.description}</td><td className="n">{money(x.amount_pence)}</td></tr>)}</tbody></table></div>
+                <div className="tablewrap"><table><tbody>{items.slice(0, 5).map((x, i) => <tr key={i}><td>{fmtDate(x.date)}</td><td>{[x.description, x.reference].filter(Boolean).join(" · ")}</td><td className="n">{money(x.amount_pence)}</td></tr>)}</tbody></table></div>
                 <button className="btn primary" disabled={!items.length} onClick={guard(async () => {
-                  const r = await api<{ added: number; skipped: number }>("POST", "/api/acc/transactions/import", { rows: items });
-                  toast(`Imported ${r.added}${r.skipped ? `, skipped ${r.skipped} already imported` : ""}`); onClose();
+                  const r = await api<{ added: number; matched: number; skipped: number }>("POST", "/api/acc/transactions/import", { rows: items });
+                  toast(`Imported ${r.added}${r.matched ? `, ${r.matched} matched to invoices` : ""}${r.skipped ? `, skipped ${r.skipped} already imported` : ""}`); onClose();
                 })}>{`Import ${items.length}`}</button>
               </>
             )}
