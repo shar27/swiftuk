@@ -69,7 +69,7 @@ test("draft, edit, approve and send; the email carries identity and an unsubscri
   await call("PUT", `/api/outreach/${id}/draft`, { subject: "Inspection reports for Hart & Co", body: d.o_body + "\n\nThanks" });
   assert.equal(sent.length, 0);                                                                // nothing goes out until you press send
   const s = (await call("POST", `/api/outreach/${id}/send`, {})).data.lead;
-  assert.equal(s.o_state, "active"); assert.equal(s.o_step, 1); assert.equal(s.status, "contacted"); assert.ok(s.o_next);
+  assert.equal(s.o_state, "active"); assert.equal(s.o_step, 1); assert.equal(s.status, "lead"); assert.ok(s.o_next);            // emailed but no reply: still a lead
   assert.equal(sent.length, 1);
   const m = sent[0];
   assert.deepEqual(m.to, ["priya@hartco.example"]); assert.equal(m.reply_to, "boss@example.test");
@@ -98,13 +98,13 @@ test("follow-ups: due ones send in working hours, stop on reply, and respect the
   await call("POST", `/api/outreach/${hart.id}/stop`, { how: "replied" });
   db.prepare("DELETE FROM outreach_emails").run();                                              // new "day": cap cleared
   assert.equal((await outreach.runFollowups({ now: wk })).sent, 0); assert.equal(sent.length, 2);
-  const h = (await call("GET", "/api/leads?q=Hart")).data.leads[0]; assert.equal(h.o_state, "replied"); assert.equal(h.o_next, "");
+  const h = (await call("GET", "/api/leads?q=Hart")).data.leads[0]; assert.equal(h.o_state, "replied"); assert.equal(h.status, "warm"); assert.equal(h.o_next, "");
 });
 
 test("moving a prospect on in the pipeline stops follow-ups too", async () => {
   const beta = (await call("GET", "/api/leads?q=Beta")).data.leads[0];
   const s = (await call("POST", `/api/outreach/${beta.id}/send`, {})).data.lead; assert.equal(s.o_state, "active");
-  const u = (await call("PATCH", `/api/leads/${beta.id}`, { status: "quoted" })).data.lead;
+  const u = (await call("PATCH", `/api/leads/${beta.id}`, { status: "qualified" })).data.lead;
   assert.equal(u.o_state, "stopped"); assert.equal(u.o_next, "");
 });
 

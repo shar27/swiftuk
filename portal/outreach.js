@@ -114,7 +114,7 @@ export async function sendFirst(id, fail) {
   const r = await deliver(l, 1, l.o_subject, l.o_body);
   if (!r.ok) fail(`The email didn’t send: ${r.detail || "unknown error"}`, 502);
   const c = cfg();
-  db.prepare("UPDATE leads SET o_state='active', o_step=1, o_next=?, status = CASE WHEN status='new' THEN 'contacted' ELSE status END, updated_at=datetime('now') WHERE id=?").run(c.followups ? addDays(c.gapDays[0]) : "", id);
+  db.prepare("UPDATE leads SET o_state='active', o_step=1, o_next=?, updated_at=datetime('now') WHERE id=?").run(c.followups ? addDays(c.gapDays[0]) : "", id);
   return leads.get(id);
 }
 
@@ -150,7 +150,7 @@ export function startSchedule() { if (process.env.NODE_ENV === "test") return; s
 export function stop(id, how, fail) {
   const l = leads.get(id); if (!l || l.kind !== "outreach") fail("Prospect not found", 404);
   const state = how === "replied" ? "replied" : "stopped";
-  db.prepare("UPDATE leads SET o_state=?, o_next='', status=CASE WHEN ?='replied' AND status IN ('new','contacted') THEN 'contacted' ELSE status END, updated_at=datetime('now') WHERE id=?").run(state, state, id);
+  db.prepare("UPDATE leads SET o_state=?, o_next='', status=CASE WHEN ?='replied' AND status='lead' THEN 'warm' ELSE status END, updated_at=datetime('now') WHERE id=?").run(state, state, id);
   return leads.get(id);
 }
 /** Public one-click unsubscribe (by the secret in the email). Returns the lead or null. */

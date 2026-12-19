@@ -31,19 +31,19 @@ test("leads need sign-in; create, edit, filter, and convert to a job once", asyn
   assert.equal((await raw("GET", "/api/leads")).status, 401);
   const a = (await call("POST", "/api/leads", { source: "checkatrade", name: "Mrs Patel", phone: "07700 900123", email: "p@example.com", service: "Mid-tenancy inspection", message: "3 bed semi, tenant in" })).data.lead;
   const b = (await call("POST", "/api/leads", { name: "Mr Khan", phone: "07700 900456", message: "boiler" })).data.lead;
-  assert.equal(a.status, "new"); assert.equal(b.source, "other");
+  assert.equal(a.status, "warm"); assert.equal(b.source, "other");
   assert.equal((await call("POST", "/api/leads", { source: "nope", name: "x" })).status, 400);
   assert.equal((await call("POST", "/api/leads", { name: "x", email: "bad" })).status, 400);
   assert.equal((await call("POST", "/api/leads", {})).status, 400);
-  assert.equal((await call("PATCH", `/api/leads/${b.id}`, { status: "contacted", follow_up: "2031-01-05", value_pence: 25000 })).data.lead.status, "contacted");
+  assert.equal((await call("PATCH", `/api/leads/${b.id}`, { status: "qualified", follow_up: "2031-01-05", value_pence: 25000 })).data.lead.status, "qualified");
   assert.equal((await call("PATCH", `/api/leads/${b.id}`, { follow_up: "31/01/2031" })).status, 400);
   const lost = (await call("PATCH", `/api/leads/${b.id}`, { status: "lost", lost_reason: "too far" })).data.lead; assert.equal(lost.lost_reason, "too far");
-  assert.equal((await call("PATCH", `/api/leads/${b.id}`, { status: "quoted" })).data.lead.lost_reason, "");   // un-losing clears the reason
-  const list = (await call("GET", "/api/leads?status=new")).data;
-  assert.deepEqual(list.leads.map((l) => l.id), [a.id]); assert.equal(list.counts.new, 1); assert.equal(list.counts.quoted, 1);
+  assert.equal((await call("PATCH", `/api/leads/${b.id}`, { status: "qualified" })).data.lead.lost_reason, "");   // un-losing clears the reason
+  const list = (await call("GET", "/api/leads?status=warm")).data;
+  assert.deepEqual(list.leads.map((l) => l.id), [a.id]); assert.equal(list.counts.warm, 1); assert.equal(list.counts.qualified, 1);
   assert.equal((await call("GET", "/api/leads?q=boiler")).data.leads[0].id, b.id);
   const c = (await call("POST", `/api/leads/${a.id}/convert`)).data;
-  assert.equal(c.lead.status, "won"); assert.ok(c.job_id);
+  assert.equal(c.lead.status, "customer"); assert.ok(c.job_id);
   const job = (await call("GET", "/api/board")).data.jobs.find((j) => j.id === c.job_id);
   assert.equal(job.customer_name, "Mrs Patel"); assert.match(job.title, /Mid-tenancy inspection/); assert.equal(job.status, "new");
   assert.equal((await call("POST", `/api/leads/${a.id}/convert`)).status, 409);

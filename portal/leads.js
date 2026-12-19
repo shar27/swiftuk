@@ -6,7 +6,7 @@ db.exec(`
 CREATE TABLE IF NOT EXISTS leads (
   id           INTEGER PRIMARY KEY AUTOINCREMENT,
   source       TEXT NOT NULL DEFAULT 'other',
-  status       TEXT NOT NULL DEFAULT 'new',
+  status       TEXT NOT NULL DEFAULT 'lead',
   name         TEXT NOT NULL DEFAULT '',
   email        TEXT NOT NULL DEFAULT '',
   phone        TEXT NOT NULL DEFAULT '',
@@ -49,7 +49,15 @@ CREATE TABLE IF NOT EXISTS outreach_emails (
   add("unsub_token", "TEXT NOT NULL DEFAULT ''");
 }
 
-export const STATUSES = ["new", "contacted", "quoted", "won", "lost"];
+// Pipeline: lead (emailed, no reply yet) -> warm (replied or enquired) -> qualified (real need, can pay) -> customer. Or lost.
+export const STATUSES = ["lead", "warm", "qualified", "customer", "lost"];
+{ // older databases used new/contacted/quoted/won
+  const old = db.prepare("SELECT COUNT(*) n FROM leads WHERE status IN ('new','contacted','quoted','won')").get().n;
+  if (old) db.exec(`UPDATE leads SET status = CASE status
+    WHEN 'new' THEN CASE WHEN kind = 'outreach' THEN 'lead' ELSE 'warm' END
+    WHEN 'contacted' THEN CASE WHEN kind = 'outreach' AND o_state IN ('active','drafted','none') THEN 'lead' ELSE 'warm' END
+    WHEN 'quoted' THEN 'qualified' WHEN 'won' THEN 'customer' ELSE status END`);
+}
 export const SOURCES = ["website", "checkatrade", "bark", "mybuilder", "ratedpeople", "phone", "email", "referral", "other"];
 
 const line = (v, max) => String(v ?? "").replace(/[\u0000-\u001f\u007f]+/g, " ").trim().slice(0, max);
@@ -82,7 +90,7 @@ export function list({ status, q, kind } = {}) {
   if (kind === "inbound" || kind === "outreach") { w.push("kind = ?"); a.push(kind); }
   if (status && STATUSES.includes(status)) { w.push("status = ?"); a.push(status); }
   if (q) { w.push("(name LIKE ? OR company LIKE ? OR email LIKE ? OR phone LIKE ? OR address LIKE ? OR service LIKE ? OR message LIKE ?)"); const like = `%${String(q).slice(0, 60)}%`; a.push(like, like, like, like, like, like, like); }
-  const leads = db.prepare(`SELECT * FROM leads ${w.length ? "WHERE " + w.join(" AND ") : ""} ORDER BY (status IN ('won','lost')), created_at DESC, id DESC LIMIT 1000`).all(...a).map(row);
+  const leads = db.prepare(`SELECT * FROM leads ${w.length ? "WHERE " + w.join(" AND ") : ""} ORDER BY (status IN ('customer','lost')), created_at DESC, id DESC LIMIT 1000`).all(...a).map(row);
   const counts = Object.fromEntries(STATUSES.map((s) => [s, 0]));
   for (const r of db.prepare(`SELECT status, COUNT(*) n FROM leads ${kind === "inbound" || kind === "outreach" ? "WHERE kind = ?" : ""} GROUP BY status`).all(...(kind === "inbound" || kind === "outreach" ? [kind] : []))) counts[r.status] = r.n;
   return { leads, counts };
@@ -96,17 +104,17 @@ export function create(b, fail, { dedupe = false } = {}) {
     const dup = db.prepare("SELECT id FROM leads WHERE message = ? AND email = ? AND created_at > datetime('now', '-1 day')").get(f.message, f.email || "");
     if (dup) return { id: Number(dup.id), duplicate: true };
   }
-  const r = db.prepare("INSERT INTO leads (source, name, email, phone, address, service, message, value_pence, follow_up, note, company, website, kind) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)")
-    .run(f.source || "other", f.name || "", f.email || "", f.phone || "", f.address || "", f.service || "", f.message || "", f.value_pence || 0, f.follow_up || "", f.note || "", f.company || "", f.website || "", f.kind || "inbound");
+  const r = db.prepare("INSERT INTO leads (status, source, name, email, phone, address, service, message, value_pence, follow_up, note, company, website, kind) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
+    .run(f.status || (f.kind === "outreach" ? "lead" : "warm"), f.source || "other", f.name || "", f.email || "", f.phone || "", f.address || "", f.service || "", f.message || "", f.value_pence || 0, f.follow_up || "", f.note || "", f.company || "", f.website || "", f.kind || "inbound");
   return { id: Number(r.lastInsertRowid), duplicate: false };
 }
 export function update(id, b, fail) {
   if (!get(id)) fail("Lead not found", 404);
   const f = clean(b, fail, true);
   if (f.status && f.status !== "lost") f.lost_reason = "";
-  if (f.status && f.status !== "new") {                                  // you've dealt with them: any automatic follow-ups stop
+  if (f.status && f.status !== "lead") {                                  // you've dealt with them: any automatic follow-ups stop
     const cur = get(id);
-    if (["active", "drafted"].includes(cur.o_state)) { f.o_state = f.status === "contacted" ? "replied" : "stopped"; f.o_next = ""; }
+    if (["active", "drafted"].includes(cur.o_state)) { f.o_state = f.status === "warm" ? "replied" : "stopped"; f.o_next = ""; }
   }
   const cols = Object.keys(f);
   if (cols.length) db.prepare(`UPDATE leads SET ${cols.map((c) => `${c} = ?`).join(", ")}, updated_at = datetime('now') WHERE id = ?`).run(...cols.map((c) => f[c]), id);
@@ -123,6 +131,6 @@ export function convertToJob(id, fail) {
     .run(title.slice(0, 140), l.name, l.phone, l.email, l.address, [l.message, l.note && `Notes: ${l.note}`].filter(Boolean).join("\n\n").slice(0, 4000));
   const jobId = Number(r.lastInsertRowid);
   moveJob(jobId, "new", 0);
-  db.prepare("UPDATE leads SET job_id = ?, status = 'won', lost_reason = '', updated_at = datetime('now') WHERE id = ?").run(jobId, id);
+  db.prepare("UPDATE leads SET job_id = ?, status = 'customer', lost_reason = '', updated_at = datetime('now') WHERE id = ?").run(jobId, id);
   return { lead: get(id), job_id: jobId };
 }
