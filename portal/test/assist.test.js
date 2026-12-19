@@ -61,7 +61,7 @@ test("AI maps unfamiliar CSV columns, and a bad answer is ignored rather than tr
   const r = await call("POST", "/api/assist/columns", { headers: ["When", "Ref no", "Who", "Value"], rows: [["01/02/2031", "x1", "Bob", "5.00"]] });
   assert.deepEqual(r.data.map, { date: 0, description: 2, reference: -1, state: -1, amount: 3, money_in: -1, money_out: -1 });   // 99 is out of range -> -1
   const req = fake.sent[0];
-  assert.equal(req.model, "claude-opus-5-5");
+  assert.equal(req.model, "claude-haiku-5-5");
   assert.equal(req.tools, undefined);                                    // the model is given no tools at all
   assert.equal(req.output_config.format.type, "json_schema");
   assert.match(req.messages[0].content, /"Who"/);

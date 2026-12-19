@@ -15,7 +15,7 @@ async function client() {
   try { mod = await import("@anthropic-ai/sdk"); } catch { throw new Error("The AI helper isn’t installed on this server"); }
   return (client.cached ??= new (mod.default || mod.Anthropic)());
 }
-const MODEL = () => process.env.ASSIST_MODEL || "claude-opus-5-5";
+const MODEL = () => process.env.ASSIST_MODEL || "claude-haiku-5-5";
 
 /** One model call that must return JSON matching `schema`. Anything else is an error, never a guess. */
 async function askJson(system, user, schema, maxTokens = 4000) {
