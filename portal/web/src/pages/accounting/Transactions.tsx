@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Dialog, Field, useConfirm } from "../../components/Dialog";
-import { api, BASE, fmtDate, money, parsePounds, poundsText, todayIso } from "../../lib";
+import { api, BASE, errMsg, fmtDate, money, parsePounds, poundsText, todayIso } from "../../lib";
 import { useToast } from "../../toast";
 import type { Category, Transaction } from "../../types";
 import type { AccountingData, Dialogs } from "../Accounting";
@@ -52,7 +52,7 @@ export function TransactionsView({ acc, dialogs, initial, consumeFilter }: { acc
         <Field id="tx-to" label="To"><input id="tx-to" type="date" value={to} onChange={(e) => setTo(e.target.value)} /></Field>
         <div className="fld chk"><input id="tx-unc" type="checkbox" checked={unc} onChange={(e) => setUnc(e.target.checked)} /><label htmlFor="tx-unc">Only ones that need a category</label></div>
         <span className="grow" />
-        <button className="btn" onClick={dialogs.openSuggest}>Fill in categories</button>
+        <button className="btn primary" onClick={dialogs.openSuggest}>✨ Fill in with AI</button>
         <button className="btn" onClick={dialogs.openImport}>Import bank CSV</button>
         <button className="btn" onClick={dialogs.openAddTx}>+ Add</button>
         <a className="btn" href={`${BASE}/api/acc/export/transactions?from=${from}&to=${to}`} download="transactions.csv">Export CSV</a>
@@ -159,6 +159,8 @@ export function ImportDialog({ onClose, onImported }: { onClose: () => void; onI
   const [ai, setAi] = useState(false);
   const [showCols, setShowCols] = useState(false);
   const [asking, setAsking] = useState(false);
+  const [aiError, setAiError] = useState("");
+  const [twoCols, setTwoCols] = useState(false);
   useEffect(() => { api<{ ai: boolean }>("GET", "/api/assist").then((r) => setAi(r.ai)).catch(() => {}); }, []);
 
   const { items, bad, unsettled } = useMemo(() => {
@@ -191,19 +193,20 @@ export function ImportDialog({ onClose, onImported }: { onClose: () => void; onI
     const dsc = find(h, "description", "details", "memo", "narrative", "name");
     const sure = (m: typeof map) => m.date >= 0 && m.desc >= 0 && (m.amt >= 0 || (m.inn >= 0 && m.out >= 0));
     const first = { date: done >= 0 ? done : find(h, "date"), desc: dsc >= 0 ? dsc : find(h, "reference"), ref: dsc >= 0 ? exact("reference") : -1, state: h.findIndex((c) => ["state", "status"].includes(c.toLowerCase())), amt: am, inn: am >= 0 ? -1 : find(h, "paid in", "money in", "credit"), out: am >= 0 ? -1 : find(h, "paid out", "money out", "debit", "withdraw") };
-    setHead(h); setRows(all.slice(1)); setMap(first); setShowCols(false);
-    if (!sure(first)) {                                                                       // an unfamiliar bank: let the AI helper work out the columns
-      setShowCols(true);
-      if (ai) {
-        setAsking(true);
-        try {
-          const r = await api<{ map: Record<string, number> }>("POST", "/api/assist/columns", { headers: h, rows: all.slice(1, 7) });
-          const m = { date: r.map.date, desc: r.map.description, ref: r.map.reference, state: r.map.state, amt: r.map.amount, inn: r.map.money_in, out: r.map.money_out };
-          setMap(m); setShowCols(!sure(m));
-        } catch { /* leave the manual column pickers showing */ } finally { setAsking(false); }
-      }
-    }
+    setHead(h); setRows(all.slice(1)); setMap(first); setShowCols(false); setAiError(""); setTwoCols(first.amt < 0 && (first.inn >= 0 || first.out >= 0));
+    if (!sure(first)) { setShowCols(true); if (ai) await askAi(h, all.slice(1, 7)); }
   });
+
+  /** Ask the AI helper which column is which. */
+  const askAi = async (h: string[] = head, sample: string[][] = rows.slice(0, 6)) => {
+    setAsking(true); setAiError("");
+    try {
+      const r = await api<{ map: Record<string, number> }>("POST", "/api/assist/columns", { headers: h, rows: sample });
+      const m = { date: r.map.date, desc: r.map.description, ref: r.map.reference, state: r.map.state, amt: r.map.amount, inn: r.map.money_in, out: r.map.money_out };
+      setMap(m); setTwoCols(m.amt < 0 && (m.inn >= 0 || m.out >= 0));
+      setShowCols(!(m.date >= 0 && m.desc >= 0 && (m.amt >= 0 || (m.inn >= 0 && m.out >= 0))));
+    } catch (e) { setAiError(errMsg(e)); setShowCols(true); } finally { setAsking(false); }
+  };
 
   const col = (id: string, label: string, key: keyof typeof map, optional = true) => (
     <Field id={id} label={label}>
@@ -227,8 +230,19 @@ export function ImportDialog({ onClose, onImported }: { onClose: () => void; onI
           )}
           {head.length > 0 && showCols && !asking && (
             <div>
-              <p className="hint">{`${rows.length} rows found. Tell me which column is which. Use either “Amount” (money out negative) or separate “Money in” and “Money out” columns.`}</p>
-              <div className="grid3">{col("m-date", "Date", "date", false)}{col("m-desc", "Description", "desc")}{col("m-ref", "Reference", "ref")}{col("m-state", "Status (only completed)", "state")}{col("m-amt", "Amount", "amt")}{col("m-in", "Money in", "inn")}{col("m-out", "Money out", "out")}</div>
+              {ai && <button type="button" className="btn primary big" onClick={() => askAi()}>✨ Let the AI work out the columns</button>}
+              {aiError && <p className="err" role="alert">{aiError}</p>}
+              <p className="hint">{`${rows.length} rows found. ${ai ? "Or pick them yourself:" : "Tell me which column is which:"}`}</p>
+              <div className="grid3">
+                {col("m-date", "Date", "date", false)}{col("m-desc", "Description", "desc")}{col("m-ref", "Reference", "ref")}{col("m-state", "Status (only completed)", "state")}
+                <Field id="m-style" label="Amounts are in">
+                  <select id="m-style" value={twoCols ? "two" : "one"} onChange={(e) => { const two = e.target.value === "two"; setTwoCols(two); setMap({ ...map, ...(two ? { amt: -1 } : { inn: -1, out: -1 }) }); }}>
+                    <option value="one">One column (money out is negative)</option>
+                    <option value="two">Two columns (money in / money out)</option>
+                  </select>
+                </Field>
+                {twoCols ? <>{col("m-in", "Money in column", "inn")}{col("m-out", "Money out column", "out")}</> : col("m-amt", "Amount column", "amt")}
+              </div>
             </div>
           )}
           <div aria-live="polite">

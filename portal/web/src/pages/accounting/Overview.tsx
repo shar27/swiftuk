@@ -34,9 +34,10 @@ export function OverviewView({ acc, dialogs }: { acc: AccountingData; dialogs: D
         <Stat label="Profit so far" value={money(r.profit)} sub={r.profit > 0 ? `Tax set-aside estimate ${money(r.corporation_tax_estimate)}` : ""} cls={r.profit < 0 ? "bad" : ""} />
       </div>
       {r.uncategorised.count > 0 && (
-        <div className="banner">
-          {`${r.uncategorised.count} bank transaction${r.uncategorised.count === 1 ? " needs" : "s need"} a category. `}
-          <Link to="#transactions" onClick={() => dialogs.goToTransactions({ uncategorised: true })}>Sort them out</Link> so your profit figure is right.
+        <div className="aicard" role="region" aria-label="Bank lines that need a category">
+          <div><b>{`${r.uncategorised.count} bank transaction${r.uncategorised.count === 1 ? " needs" : "s need"} a category`}</b><span>So your profit figure is right. Let the AI fill them in, then check and apply.</span></div>
+          <button className="btn primary big" onClick={dialogs.openSuggest}>✨ Fill in with AI</button>
+          <Link className="alt" to="#transactions" onClick={() => dialogs.goToTransactions({ uncategorised: true })}>or do it by hand</Link>
         </div>
       )}
       <div className="actions">
