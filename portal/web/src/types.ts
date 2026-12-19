@@ -15,7 +15,11 @@ export interface Invoice {
   lines: InvoiceLine[]; payments?: { date: string; amount_pence: number }[];
 }
 export interface Category { id: string; label: string; kind: "income" | "expense" | "other" }
-export interface Transaction { id: number; date: string; description: string; amount_pence: number; category: string | null; vat_pence: number; invoice_id: number | null }
+export interface Transaction { id: number; date: string; description: string; amount_pence: number; category: string | null; vat_pence: number; invoice_id: number | null; source?: string }
+export interface BankStatus {
+  configured: boolean; sandbox: boolean; syncing: boolean; last_ok: string | null; last_error: string | null; last_error_at: string | null;
+  accounts: { name: string; balance_pence: number }[]; last: { added: number; matched: number; skipped: number } | null; every_minutes: number;
+}
 export type Settings = Record<string, string>;
 
 export interface Report {

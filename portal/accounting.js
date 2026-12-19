@@ -263,7 +263,7 @@ export function listTransactions({ from, to, uncategorised }) {
   const w = [], a = [];
   if (from) { w.push("date >= ?"); a.push(from); } if (to) { w.push("date <= ?"); a.push(to); }
   if (uncategorised) w.push("category = '' AND invoice_id IS NULL");
-  return db.prepare(`SELECT id, date, description, amount_pence, category, vat_pence, invoice_id, note FROM transactions ${w.length ? "WHERE " + w.join(" AND ") : ""} ORDER BY date DESC, id DESC LIMIT 2000`).all(...a).map((r) => ({ ...r }));
+  return db.prepare(`SELECT id, date, description, amount_pence, category, vat_pence, invoice_id, note, source FROM transactions ${w.length ? "WHERE " + w.join(" AND ") : ""} ORDER BY date DESC, id DESC LIMIT 2000`).all(...a).map((r) => ({ ...r }));
 }
 function cleanTx(b, fail, partial, current) {
   const out = {}, has = (k) => !partial || k in b;
@@ -300,13 +300,18 @@ export function createTransaction(b, fail) {
 }
 export function updateTransaction(id, b, fail) {
   const cur = db.prepare("SELECT * FROM transactions WHERE id = ?").get(id); if (!cur) fail("Transaction not found", 404);
+  if (cur.source && ("amount_pence" in b || "date" in b || "description" in b)) fail("This line came from your bank, so its date, amount and description can’t be changed. You can categorise it or match it to an invoice.");
   const f = cleanTx(b, fail, true, cur);
   if (f.invoice_id === null && cur.invoice_id && !("category" in f)) f.category = "";   // unmatched: needs re-categorising
   if (f.category && f.category !== "sales" && (f.invoice_id ?? cur.invoice_id)) fail("Unmatch it from the invoice before changing its category");
   const cols = Object.keys(f);
   if (cols.length) db.prepare(`UPDATE transactions SET ${cols.map((c) => `${c} = ?`).join(", ")} WHERE id = ?`).run(...cols.map((c) => f[c]), id);
 }
-export const deleteTransaction = (id) => db.prepare("DELETE FROM transactions WHERE id = ?").run(id).changes;
+export function deleteTransaction(id, fail) {
+  const cur = db.prepare("SELECT source FROM transactions WHERE id = ?").get(id);
+  if (cur?.source && fail) fail("This line came from your bank feed, so it can’t be deleted (it would just sync back). Categorise it instead.");
+  return db.prepare("DELETE FROM transactions WHERE id = ?").run(id).changes;
+}
 
 export function importTransactions(rows, fail) {
   if (!Array.isArray(rows) || !rows.length) fail("No rows to import");

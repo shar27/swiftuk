@@ -5,6 +5,7 @@ import { useToast } from "../../toast";
 import type { Category, Transaction } from "../../types";
 import type { AccountingData, Dialogs } from "../Accounting";
 import { fyRange, parseCsv, parseDate, vatOn } from "../accounting-helpers";
+import { BankFeed } from "./BankFeed";
 
 export interface TxFilter { uncategorised?: boolean; from?: string; to?: string }
 
@@ -45,6 +46,7 @@ export function TransactionsView({ acc, dialogs, initial, consumeFilter }: { acc
   return (
     <div>
       <h2 className="pagehead">Transactions<small>Bank lines, payments and expenses</small></h2>
+      <BankFeed onSynced={() => { refreshInvoices().catch(() => {}); load().catch(() => {}); }} />
       <div className="toolbar">
         <Field id="tx-from" label="From"><input id="tx-from" type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></Field>
         <Field id="tx-to" label="To"><input id="tx-to" type="date" value={to} onChange={(e) => setTo(e.target.value)} /></Field>
@@ -70,7 +72,7 @@ export function TransactionsView({ acc, dialogs, initial, consumeFilter }: { acc
                 return (
                   <tr key={t.id} className={!t.category && !t.invoice_id ? "attn" : ""}>
                     <td>{fmtDate(t.date)}</td>
-                    <td className="desc">{t.description || <i>(no description)</i>}</td>
+                    <td className="desc">{t.description || <i>(no description)</i>}{t.source === "revolut" && <span className="chip src" title="Synced from your Revolut account">Revolut</span>}</td>
                     <td className={"n " + (t.amount_pence > 0 ? "in" : "out")}>{(t.amount_pence > 0 ? "+" : "") + money(t.amount_pence)}</td>
                     <td>{matched ? <span>Sales</span> : <CategorySelect categories={acc.categories} value={t.category || ""} onChange={(v) => update(t, { category: v })} />}</td>
                     {vat && (
@@ -94,10 +96,10 @@ export function TransactionsView({ acc, dialogs, initial, consumeFilter }: { acc
                       )}
                     </td>
                     <td>
-                      <button className="x" aria-label={`Delete “${t.description}”`} onClick={guard(async () => {
+                      {t.source ? null : <button className="x" aria-label={`Delete “${t.description}”`} onClick={guard(async () => {
                         if (!(await confirm({ title: "Delete this transaction?", message: `${fmtDate(t.date)}, ${money(t.amount_pence)}, ${t.description || "no description"}.${t.invoice_id ? " The invoice it was matched to will show as unpaid again." : ""}`, action: "Delete transaction" }))) return;
                         await api("DELETE", `/api/acc/transactions/${t.id}`); await refreshInvoices(); await load();
-                      })}>×</button>
+                      })}>×</button>}
                     </td>
                   </tr>
                 );

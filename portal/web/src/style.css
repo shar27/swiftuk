@@ -191,3 +191,11 @@ table.rep th{font-weight:500}table.rep tr.sub th,table.rep tr.sub td{font-weight
   .sidenav a:not([aria-current=page]) span,.navlink span{display:none}.sidenav a,.navlink{padding:.5rem .6rem}
   .stats{grid-template-columns:1fr 1fr;gap:.6rem}.stat{padding:.75rem .85rem}.stat b{font-size:1.4rem}
 }
+
+/* bank feed strip on the Transactions page */
+.bankfeed { margin: 0 0 14px; padding: 10px 14px; border: 1px solid var(--line, #dfe5ee); border-radius: 12px; background: #fff; font-size: .9rem; }
+.bankfeed.on { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.bankfeed summary { cursor: pointer; }
+.bankfeed ol { margin: 10px 0 0; padding-left: 20px; display: grid; gap: 4px; color: #44546a; }
+.bankfeed .err { color: #b3261e; }
+.chip.src { margin-left: 8px; font-size: .68rem; padding: 1px 7px; vertical-align: middle; }

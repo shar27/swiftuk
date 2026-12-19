@@ -36,3 +36,18 @@ Two steps: **username + password**, then a **6-digit code emailed** to the accou
 - Set `COOKIE_SECURE=1` and serve over HTTPS when deployed (e.g. behind Caddy/nginx or a platform's TLS). Do not expose plain HTTP to the internet.
 - `.env` holds secrets and is gitignored. If the Resend key is ever shared in chat or committed, rotate it in the Resend dashboard.
 - Runs one process with a local SQLite file, so deploy it to a host with a persistent disk (a VPS, Fly.io volume, Railway volume), not a serverless platform.
+
+## Revolut bank feed
+
+The portal can pull payments from a Revolut Business account into Accounting → Transactions.
+
+1. In Revolut Business open the **API Console** and create an API key. Give it **read-only** access to Accounts and Transactions. Don't give it payment permissions and don't enable signing.
+2. Set `REVOLUT_API_KEY` (and `REVOLUT_ENV=sandbox` while testing) in the portal's environment, then restart.
+3. Open Accounting → Transactions. The strip at the top shows the feed; **Sync now** pulls immediately, and it also runs every 15 minutes (`REVOLUT_SYNC_MINUTES`).
+
+How it behaves:
+- Only **completed GBP** lines are imported. Pending ones arrive once they settle. Other currencies, exchanges and moves between your own Revolut pots are skipped, and fees become their own "Bank charges" line.
+- A payment that mentions an issued invoice's number in its reference (`INV-0001`, `inv0001`) is matched to that invoice automatically, as long as it names just one invoice and isn't more than is owed. Everything else lands in "needs a category".
+- The first sync looks back 90 days, and each later one re-reads the last 7 days, so late-settling payments aren't missed. Each bank line is stored once however many times it is read.
+- Lines from the bank can be categorised and matched, but not edited or deleted (a deleted line would just sync back).
+- If you also import a CSV of the same period you will get duplicates. Use one or the other for a given period.

@@ -8,6 +8,7 @@ import { notify, emailCustomer, sendLoginCode } from "./email.js";
 import * as auth from "./auth.js";
 import * as acc from "./accounting.js";
 import * as insp from "./inspections.js";
+import * as bank from "./revolut.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const COOKIE = "jb_session";
@@ -240,9 +241,17 @@ route("POST", "/api/acc/invoices/(\\d+)/send", async (req, res, m) => {
 route("GET", "/api/acc/transactions", (req, res) => json(res, 200, { transactions: acc.listTransactions({ ...rangeOf(req), uncategorised: q(req.url, "uncategorised") === "1" }) }));
 route("POST", "/api/acc/transactions", (req, res, _m, b) => json(res, 201, { id: acc.createTransaction(b, fail) }));
 route("PATCH", "/api/acc/transactions/(\\d+)", (req, res, m, b) => { acc.updateTransaction(idOf(m), b, fail); json(res, 200, { ok: true }); });
-route("DELETE", "/api/acc/transactions/(\\d+)", (req, res, m) => { if (!acc.deleteTransaction(idOf(m))) fail("Transaction not found", 404); json(res, 200, { ok: true }); });
+route("DELETE", "/api/acc/transactions/(\\d+)", (req, res, m) => { if (!acc.deleteTransaction(idOf(m), fail)) fail("Transaction not found", 404); json(res, 200, { ok: true }); });
 route("POST", "/api/acc/transactions/import", (req, res, _m, b) => json(res, 200, acc.importTransactions(b.rows, fail)), { limit: 2_000_000 });
 
+route("GET", "/api/bank", (req, res) => json(res, 200, { bank: bank.status() }));
+route("POST", "/api/bank/sync", async (req, res, _m, b) => {
+  if (!bank.configured()) fail("The Revolut API key isn’t set up yet");
+  const days = b?.days == null ? undefined : Number(b.days);
+  if (days !== undefined && !(Number.isInteger(days) && days >= 1 && days <= 730)) fail("Choose between 1 and 730 days");
+  try { json(res, 200, { result: await bank.sync({ days }), bank: bank.status() }); }
+  catch (e) { fail(e.message, 502); }
+});
 route("GET", "/api/acc/report", (req, res) => { const { from, to } = rangeOf(req); json(res, 200, { report: acc.report(from, to, fail) }); });
 route("GET", "/api/acc/export/transactions", (req, res) => { const { from, to } = rangeOf(req); download(res, "transactions.csv", acc.transactionsCsv(from, to)); });
 route("GET", "/api/acc/export/invoices", (req, res) => download(res, "invoices.csv", acc.invoicesCsv()));
@@ -330,5 +339,6 @@ export const server = http.createServer(async (req, res) => {
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const port = Number(process.env.PORT) || 3000;
-  server.listen(port, () => console.log(`Job board running on http://localhost:${port}  (email: ${process.env.RESEND_API_KEY ? "Resend enabled" : "NOT sending, no RESEND_API_KEY"})`));
+  server.listen(port, () => console.log(`Job board running on http://localhost:${port}  (email: ${process.env.RESEND_API_KEY ? "Resend enabled" : "NOT sending, no RESEND_API_KEY"}, Revolut: ${bank.configured() ? (process.env.REVOLUT_ENV === "sandbox" ? "sandbox" : "live") : "off"})`));
+  bank.startSchedule();
 }
