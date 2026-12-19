@@ -307,6 +307,23 @@ export function updateTransaction(id, b, fail) {
   const cols = Object.keys(f);
   if (cols.length) db.prepare(`UPDATE transactions SET ${cols.map((c) => `${c} = ?`).join(", ")} WHERE id = ?`).run(...cols.map((c) => f[c]), id);
 }
+/** Set the category on several bank lines at once. Only lines that still have no category and no invoice are touched. */
+export function categoriseMany(items, fail) {
+  if (!Array.isArray(items) || !items.length) fail("Nothing to apply");
+  if (items.length > 500) fail("Apply 500 or fewer at a time");
+  return tx(() => {
+    let done = 0;
+    for (const it of items) {
+      const cat = String(it?.category ?? ""), id = Number(it?.id);
+      if (!CAT[cat]) fail("Unknown category");
+      const cur = db.prepare("SELECT amount_pence, category, invoice_id FROM transactions WHERE id = ?").get(id);
+      if (!cur || cur.category || cur.invoice_id) continue;
+      if (cur.amount_pence > 0 ? CAT[cat].kind === "expense" : CAT[cat].kind === "income") continue;
+      done += db.prepare("UPDATE transactions SET category = ? WHERE id = ?").run(cat, id).changes;
+    }
+    return { applied: done, skipped: items.length - done };
+  });
+}
 export function deleteTransaction(id, fail) {
   const cur = db.prepare("SELECT source FROM transactions WHERE id = ?").get(id);
   if (cur?.source && fail) fail("This line came from your bank feed, so it can’t be deleted (it would just sync back). Categorise it instead.");

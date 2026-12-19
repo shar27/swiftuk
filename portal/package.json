@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Admin job board (kanban) with Resend email notifications. Zero dependencies, needs Node 22.5+.",
+  "description": "Admin job board, invoicing and accounting. Node 22.5+; one small runtime dependency (the Anthropic SDK, used only by the optional AI helper).",
   "engines": {
     "node": ">=22.5"
   },
@@ -13,5 +13,8 @@
     "test": "node --disable-warning=ExperimentalWarning --test test/*.test.js",
     "user": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env scripts/users.js",
     "build": "npm ci --prefix web && npm run build --prefix web"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.23.0"
   }
 }

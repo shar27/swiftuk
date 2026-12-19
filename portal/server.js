@@ -9,6 +9,7 @@ import * as auth from "./auth.js";
 import * as acc from "./accounting.js";
 import * as insp from "./inspections.js";
 import * as bank from "./revolut.js";
+import * as assist from "./assist.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const COOKIE = "jb_session";
@@ -244,6 +245,18 @@ route("PATCH", "/api/acc/transactions/(\\d+)", (req, res, m, b) => { acc.updateT
 route("DELETE", "/api/acc/transactions/(\\d+)", (req, res, m) => { if (!acc.deleteTransaction(idOf(m), fail)) fail("Transaction not found", 404); json(res, 200, { ok: true }); });
 route("POST", "/api/acc/transactions/import", (req, res, _m, b) => json(res, 200, acc.importTransactions(b.rows, fail)), { limit: 2_000_000 });
 
+route("GET", "/api/assist", (req, res) => json(res, 200, { ai: assist.available() }));
+route("POST", "/api/assist/columns", async (req, res, _m, b) => {
+  if (!assist.available()) fail("The AI helper isn’t switched on", 404);
+  try { json(res, 200, { map: await assist.mapColumns(b?.headers, b?.rows) }); } catch (e) { fail(e.message, 502); }
+});
+route("POST", "/api/assist/categories", async (req, res) => {
+  const lines = db.prepare("SELECT id, date, description, amount_pence FROM transactions WHERE category = '' AND invoice_id IS NULL ORDER BY date DESC, id DESC LIMIT 300").all().map((r) => ({ ...r }));
+  let found; try { found = await assist.categorise(lines); } catch (e) { fail(e.message, 502); }
+  const by = new Map(lines.map((l) => [l.id, l]));
+  json(res, 200, { total: lines.length, ai: assist.available(), suggestions: found.map((f) => ({ ...f, date: by.get(f.id).date, description: by.get(f.id).description, amount_pence: by.get(f.id).amount_pence })) });
+});
+route("POST", "/api/acc/transactions/categorise", (req, res, _m, b) => json(res, 200, acc.categoriseMany(b?.items, fail)));
 route("GET", "/api/bank", (req, res) => json(res, 200, { bank: bank.status() }));
 route("POST", "/api/bank/sync", async (req, res, _m, b) => {
   if (!bank.configured()) fail("The Revolut API key isn’t set up yet");

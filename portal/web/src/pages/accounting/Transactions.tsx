@@ -52,6 +52,7 @@ export function TransactionsView({ acc, dialogs, initial, consumeFilter }: { acc
         <Field id="tx-to" label="To"><input id="tx-to" type="date" value={to} onChange={(e) => setTo(e.target.value)} /></Field>
         <div className="fld chk"><input id="tx-unc" type="checkbox" checked={unc} onChange={(e) => setUnc(e.target.checked)} /><label htmlFor="tx-unc">Only ones that need a category</label></div>
         <span className="grow" />
+        <button className="btn" onClick={dialogs.openSuggest}>Fill in categories</button>
         <button className="btn" onClick={dialogs.openImport}>Import bank CSV</button>
         <button className="btn" onClick={dialogs.openAddTx}>+ Add</button>
         <a className="btn" href={`${BASE}/api/acc/export/transactions?from=${from}&to=${to}`} download="transactions.csv">Export CSV</a>
@@ -150,11 +151,15 @@ function parseAmount(s: string | undefined): number | null {
 }
 const find = (head: string[], ...names: string[]) => head.findIndex((c) => names.some((n) => c.toLowerCase().includes(n)));
 
-export function ImportDialog({ onClose }: { onClose: () => void }) {
+export function ImportDialog({ onClose, onImported }: { onClose: () => void; onImported: () => void }) {
   const { toast, guard } = useToast();
   const [head, setHead] = useState<string[]>([]);
   const [rows, setRows] = useState<string[][]>([]);
   const [map, setMap] = useState({ date: -1, desc: -1, ref: -1, state: -1, amt: -1, inn: -1, out: -1 });
+  const [ai, setAi] = useState(false);
+  const [showCols, setShowCols] = useState(false);
+  const [asking, setAsking] = useState(false);
+  useEffect(() => { api<{ ai: boolean }>("GET", "/api/assist").then((r) => setAi(r.ai)).catch(() => {}); }, []);
 
   const { items, bad, unsettled } = useMemo(() => {
     const items: { date: string; description: string; reference: string; amount_pence: number }[] = [], bad: number[] = []; let unsettled = 0;
@@ -184,8 +189,20 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
     const am = exact("amount") >= 0 ? exact("amount") : find(h, "amount", "value");          // Revolut also has "Orig amount" and "Total amount"
     const done = h.findIndex((c) => /complet/i.test(c) && /date/i.test(c));                  // Revolut: "Date completed (UTC)" beats "Date started (UTC)"
     const dsc = find(h, "description", "details", "memo", "narrative", "name");
-    setMap({ date: done >= 0 ? done : find(h, "date"), desc: dsc >= 0 ? dsc : find(h, "reference"), ref: dsc >= 0 ? exact("reference") : -1, state: h.findIndex((c) => ["state", "status"].includes(c.toLowerCase())), amt: am, inn: am >= 0 ? -1 : find(h, "paid in", "money in", "credit"), out: am >= 0 ? -1 : find(h, "paid out", "money out", "debit", "withdraw") });
-    setHead(h); setRows(all.slice(1));
+    const sure = (m: typeof map) => m.date >= 0 && m.desc >= 0 && (m.amt >= 0 || (m.inn >= 0 && m.out >= 0));
+    const first = { date: done >= 0 ? done : find(h, "date"), desc: dsc >= 0 ? dsc : find(h, "reference"), ref: dsc >= 0 ? exact("reference") : -1, state: h.findIndex((c) => ["state", "status"].includes(c.toLowerCase())), amt: am, inn: am >= 0 ? -1 : find(h, "paid in", "money in", "credit"), out: am >= 0 ? -1 : find(h, "paid out", "money out", "debit", "withdraw") };
+    setHead(h); setRows(all.slice(1)); setMap(first); setShowCols(false);
+    if (!sure(first)) {                                                                       // an unfamiliar bank: let the AI helper work out the columns
+      setShowCols(true);
+      if (ai) {
+        setAsking(true);
+        try {
+          const r = await api<{ map: Record<string, number> }>("POST", "/api/assist/columns", { headers: h, rows: all.slice(1, 7) });
+          const m = { date: r.map.date, desc: r.map.description, ref: r.map.reference, state: r.map.state, amt: r.map.amount, inn: r.map.money_in, out: r.map.money_out };
+          setMap(m); setShowCols(!sure(m));
+        } catch { /* leave the manual column pickers showing */ } finally { setAsking(false); }
+      }
+    }
   });
 
   const col = (id: string, label: string, key: keyof typeof map, optional = true) => (
@@ -204,7 +221,11 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
         <div className="body">
           <p>Download a CSV from your online banking, then choose it here. Anything already imported is skipped, so overlapping files are safe. Payments whose reference contains an invoice number (like INV-0001) are matched to that invoice.</p>
           <Field id="imp-file" label="Bank CSV file"><input id="imp-file" type="file" accept=".csv,text/csv" onChange={onFile} /></Field>
-          {head.length > 0 && (
+          {asking && <p aria-live="polite">Working out which column is which…</p>}
+          {head.length > 0 && !showCols && !asking && (
+            <p className="hint">{`Found: Date = ${head[map.date]}, Description = ${head[map.desc]}${map.ref >= 0 ? `, Reference = ${head[map.ref]}` : ""}, Amount = ${map.amt >= 0 ? head[map.amt] : `${head[map.inn]} / ${head[map.out]}`}. `}<button type="button" className="linkbtn" onClick={() => setShowCols(true)}>Change columns</button></p>
+          )}
+          {head.length > 0 && showCols && !asking && (
             <div>
               <p className="hint">{`${rows.length} rows found. Tell me which column is which. Use either “Amount” (money out negative) or separate “Money in” and “Money out” columns.`}</p>
               <div className="grid3">{col("m-date", "Date", "date", false)}{col("m-desc", "Description", "desc")}{col("m-ref", "Reference", "ref")}{col("m-state", "Status (only completed)", "state")}{col("m-amt", "Amount", "amt")}{col("m-in", "Money in", "inn")}{col("m-out", "Money out", "out")}</div>
@@ -218,7 +239,8 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
                 <div className="tablewrap"><table><tbody>{items.slice(0, 5).map((x, i) => <tr key={i}><td>{fmtDate(x.date)}</td><td>{[x.description, x.reference].filter(Boolean).join(" · ")}</td><td className="n">{money(x.amount_pence)}</td></tr>)}</tbody></table></div>
                 <button className="btn primary" disabled={!items.length} onClick={guard(async () => {
                   const r = await api<{ added: number; matched: number; skipped: number }>("POST", "/api/acc/transactions/import", { rows: items });
-                  toast(`Imported ${r.added}${r.matched ? `, ${r.matched} matched to invoices` : ""}${r.skipped ? `, skipped ${r.skipped} already imported` : ""}`); onClose();
+                  toast(`Imported ${r.added}${r.matched ? `, ${r.matched} matched to invoices` : ""}${r.skipped ? `, skipped ${r.skipped} already imported` : ""}`);
+                  if (r.added) onImported(); else onClose();
                 })}>{`Import ${items.length}`}</button>
               </>
             )}

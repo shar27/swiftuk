@@ -2,7 +2,7 @@
 
 A private kanban board for tracking jobs: create jobs, add tasks, drag jobs through
 New enquiry → Quoted → Booked → In progress → Done, and get email alerts via [Resend](https://resend.com).
-The server has no dependencies: it needs Node 22.5+ only (built-in SQLite and HTTP). The screens are a React + TypeScript app in `web/`, built with Vite into `web/dist`, which the server serves.
+The server needs Node 22.5+ (built-in SQLite and HTTP) and has one small runtime dependency, the Anthropic SDK, used only by the optional AI helper. The screens are a React + TypeScript app in `web/`, built with Vite into `web/dist`, which the server serves.
 
 ## Run
 ```bash
@@ -53,3 +53,9 @@ How it behaves:
 - The first sync looks back 90 days, and each later one re-reads the last 7 days, so late-settling payments aren't missed. Each bank line is stored once however many times it is read.
 - Lines from the bank can be categorised and matched, but not edited or deleted (a deleted line would just sync back).
 - If you also import a CSV of the same period you will get duplicates. Use one or the other for a given period.
+
+## Filling things in for you
+
+- **Import bank CSV needs no setup.** It works out which column is which. Revolut Business files are recognised by rule; for any other bank layout, the AI helper (below) works the columns out from the headings and a few rows. The column pickers only appear if neither can tell.
+- **Fill in categories** (Transactions page, and offered straight after an import) suggests a category for every line without one. First it reuses what you did before for the same payee (first two words, same direction), which needs no AI. Whatever is left goes to the AI helper if it's switched on. You see the list, untick or change anything, then press Apply. Nothing is saved before that.
+- **The AI helper is optional** and switched on by setting `ANTHROPIC_API_KEY`. It only returns suggestions: the model is given no tools, can't read or change the database, and its answers are checked against the fixed category list (and money in can't become an expense). What it is sent: column headings and up to 6 sample rows of a bank file, or the description and amount of lines needing a category. Customer names that appear in bank descriptions are therefore sent to Anthropic when it's on. The portal stores none of this. `ASSIST_MODEL` changes the model (default `claude-opus-5-5`).

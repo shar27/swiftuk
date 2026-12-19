@@ -9,6 +9,7 @@ import { InvoicesView } from "./accounting/Invoices";
 import { OverviewView } from "./accounting/Overview";
 import { ReportsView } from "./accounting/Reports";
 import { SettingsView } from "./accounting/SettingsView";
+import { SuggestDialog } from "./accounting/SuggestDialog";
 import { AddTransactionDialog, ImportDialog, TransactionsView, type TxFilter } from "./accounting/Transactions";
 import { TABS, type Tab } from "./accounting-helpers";
 
@@ -16,9 +17,9 @@ export interface AccountingData {
   settings: Settings; categories: Category[]; invoices: Invoice[]; jobs: Job[];
   refreshInvoices: () => Promise<void>; setSettings: (s: Settings) => void;
 }
-export type Dialogs = { openInvoice: (id: number | null) => void; openAddTx: () => void; openImport: () => void; goToTransactions: (f: TxFilter) => void };
+export type Dialogs = { openInvoice: (id: number | null) => void; openAddTx: () => void; openImport: () => void; openSuggest: () => void; goToTransactions: (f: TxFilter) => void };
 
-type Open = { kind: "invoice"; id: number | null } | { kind: "tx" } | { kind: "import" } | null;
+type Open = { kind: "invoice"; id: number | null } | { kind: "tx" } | { kind: "import" } | { kind: "suggest" } | null;
 
 export default function AccountingPage() {
   const { toast } = useToast();
@@ -48,6 +49,7 @@ export default function AccountingPage() {
     openInvoice: (i) => setOpen({ kind: "invoice", id: i }),
     openAddTx: () => setOpen({ kind: "tx" }),
     openImport: () => setOpen({ kind: "import" }),
+    openSuggest: () => setOpen({ kind: "suggest" }),
     goToTransactions: setTxFilter,
   };
 
@@ -76,7 +78,8 @@ export default function AccountingPage() {
       </main>
       {open?.kind === "invoice" && <InvoiceDialog acc={acc} id={open.id} onClose={closeDialog} />}
       {open?.kind === "tx" && <AddTransactionDialog acc={acc} onClose={closeDialog} />}
-      {open?.kind === "import" && <ImportDialog onClose={closeDialog} />}
+      {open?.kind === "import" && <ImportDialog onClose={closeDialog} onImported={() => { setVersion((v) => v + 1); setOpen({ kind: "suggest" }); }} />}
+      {open?.kind === "suggest" && <SuggestDialog categories={data.categories} onClose={closeDialog} />}
     </Shell>
   );
 }
