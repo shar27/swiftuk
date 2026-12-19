@@ -6,7 +6,7 @@ const HELLO: Msg = { role: "assistant", content: "Hi, I'm the Property Inspectio
 
 /** A small chat helper on the home page. Rendered only in the browser, so the prerendered HTML is unaffected. */
 export function ChatWidget() {
-  const [mounted, setMounted] = useState(false);
+  const [enabled, setEnabled] = useState(false);
   const [open, setOpen] = useState(false);
   const [msgs, setMsgs] = useState<Msg[]>([HELLO]);
   const [text, setText] = useState("");
@@ -14,10 +14,10 @@ export function ChatWidget() {
   const [done, setDone] = useState(false);
   const log = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
-  useEffect(() => setMounted(true), []);
+  useEffect(() => { fetch("/api/chat").then((r) => r.json()).then((j) => setEnabled(j.enabled === true)).catch(() => {}); }, []);
   useEffect(() => { log.current?.scrollTo({ top: log.current.scrollHeight }); }, [msgs, busy]);
   useEffect(() => { if (open) input.current?.focus(); }, [open]);
-  if (!mounted) return null;
+  if (!enabled) return null;
 
   const send = async (e: React.FormEvent) => {
     e.preventDefault();

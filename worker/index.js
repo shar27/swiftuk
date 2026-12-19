@@ -8,7 +8,7 @@ export default {
     if (pathname === "/api/enquiry") {
       return request.method === "POST" ? onRequestPost({ request, env }) : onRequest();
     }
-    if (pathname === "/api/chat") return request.method === "POST" ? chat.onRequestPost({ request, env }) : chat.onRequest();
+    if (pathname === "/api/chat") return request.method === "POST" ? chat.onRequestPost({ request, env }) : chat.onRequest({ request, env });
     return env.ASSETS.fetch(request);
   },
 };

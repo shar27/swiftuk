@@ -21,4 +21,5 @@ export async function onRequestPost({ request, env }) {
     return json(r.status === 200 || r.status === 429 || r.status === 503 ? r.status : 502, await r.json().catch(() => ({ ok: false })));
   } catch { return json(503, { ok: false, reply: "Sorry, the chat isn't available just now. Please call us on 0333 360 6113 or use the quote form." }); }
 }
-export const onRequest = () => json(405, { ok: false });
+// GET /api/chat tells the page whether the chat is switched on, so no dead chat button is ever shown.
+export const onRequest = ({ request, env } = {}) => request?.method === "GET" ? json(200, { enabled: !!(env?.PORTAL_URL && env?.LEADS_SECRET) }) : json(405, { ok: false });
