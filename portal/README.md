@@ -2,11 +2,12 @@
 
 A private kanban board for tracking jobs: create jobs, add tasks, drag jobs through
 New enquiry → Quoted → Booked → In progress → Done, and get email alerts via [Resend](https://resend.com).
-No dependencies: needs Node 22.5+ only (uses built-in SQLite and HTTP).
+The server has no dependencies: it needs Node 22.5+ only (built-in SQLite and HTTP). The screens are a React + TypeScript app in `web/`, built with Vite into `web/dist`, which the server serves.
 
 ## Run
 ```bash
 cd portal
+npm run build            # builds the screens (web/dist); run again after changing anything in web/
 cp .env.example .env     # then fill it in (already done on this machine)
 npm run user -- add <username> <email>   # create your login (prompts for a password)
 npm start                # http://localhost:3000  → redirects to /login

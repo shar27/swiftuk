@@ -260,10 +260,12 @@ route("GET", "/api/inspections/(\\d+)/download", (req, res, m) => {
 });
 
 /* ---------- static ---------- */
-const FILES = { "/": "index.html", "/index.html": "index.html", "/app.js": "app.js", "/style.css": "style.css", "/login": "login.html", "/login.js": "login.js",
-  "/inspections": "inspections.html", "/inspections.js": "inspections.js", "/accounting": "accounting.html", "/accounting.js": "accounting.js", "/ui.js": "ui.js", "/invoice.css": "invoice.css", "/invoice.js": "invoice.js" };
-const GATED = new Set(["index.html", "app.js", "accounting.html", "accounting.js", "inspections.html", "inspections.js", "ui.js"]);
-const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8" };
+// The admin front end is a React app built by `npm run build` into web/dist: one HTML shell for every page, plus hashed files under /assets.
+const DIST = process.env.WEB_DIST || path.join(here, "web", "dist");
+const APP_PAGES = new Set(["/", "/index.html", "/login", "/inspections", "/accounting"]);
+// Served to the public invoice page (rendered by accounting.js), so they stay as plain files.
+const PUBLIC_FILES = { "/invoice.css": "invoice.css", "/invoice.js": "invoice.js" };
+const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".map": "application/json" };
 const SEC = {
   "Content-Security-Policy": "default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
   "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "X-Robots-Tag": "noindex, nofollow",
@@ -298,16 +300,28 @@ export const server = http.createServer(async (req, res) => {
       res.writeHead(200, { "Content-Type": TYPES[".html"], "Cache-Control": "no-store" });
       return res.end(acc.renderInvoicePage(inv, BASE, { preview: inv.status === "draft" }));
     }
-    const f = req.method === "GET" && FILES[pathname];
-    if (!f) throw new HttpError(404, "Not found");
-    // Gate the app shell: signed-out visitors go to /login, signed-in ones skip it.
+    if (req.method !== "GET") throw new HttpError(404, "Not found");
+    const pub = PUBLIC_FILES[pathname];
+    if (pub) {
+      res.writeHead(200, { "Content-Type": TYPES[path.extname(pub)], "Cache-Control": "no-cache" });
+      return fs.createReadStream(path.join(here, "public", pub)).pipe(res);
+    }
+    const asset = /^\/assets\/([\w.-]+)$/.exec(pathname);
+    if (asset) {
+      const file = path.join(DIST, "assets", asset[1]);
+      if (!fs.existsSync(file)) throw new HttpError(404, "Not found");
+      res.writeHead(200, { "Content-Type": TYPES[path.extname(file)] || "application/octet-stream", "Cache-Control": "public, max-age=31536000, immutable" });
+      return fs.createReadStream(file).pipe(res);
+    }
+    if (!APP_PAGES.has(pathname)) throw new HttpError(404, "Not found");
+    // Gate the app: signed-out visitors go to /login, signed-in ones skip it.
     const signedIn = !!currentUser(req);
-    if (!signedIn && GATED.has(f)) { res.writeHead(302, { Location: BASE + "/login" }); return res.end(); }
-    if (signedIn && f === "login.html") { res.writeHead(302, { Location: BASE + "/" }); return res.end(); }
-    res.writeHead(200, { "Content-Type": TYPES[path.extname(f)], "Cache-Control": "no-cache" });
-    const file = path.join(here, "public", f);
-    if (f.endsWith(".html")) return res.end(fs.readFileSync(file, "utf8").replaceAll("__BASE__", BASE));
-    fs.createReadStream(file).pipe(res);
+    if (!signedIn && pathname !== "/login") { res.writeHead(302, { Location: BASE + "/login" }); return res.end(); }
+    if (signedIn && pathname === "/login") { res.writeHead(302, { Location: BASE + "/" }); return res.end(); }
+    const shell = path.join(DIST, "index.html");
+    if (!fs.existsSync(shell)) { res.writeHead(503, { "Content-Type": "text/plain; charset=utf-8" }); return res.end("The admin front end is not built yet. Run: npm run build (in the portal folder)."); }
+    res.writeHead(200, { "Content-Type": TYPES[".html"], "Cache-Control": "no-cache" });
+    return res.end(fs.readFileSync(shell, "utf8").replaceAll("__BASE__", BASE));
   } catch (e) {
     if (e instanceof HttpError) return json(res, e.code, { error: e.message, ...(e.fatal ? { restart: true } : {}) });
     console.error(e); json(res, 500, { error: "Something went wrong" });

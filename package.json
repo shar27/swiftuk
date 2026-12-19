@@ -4,9 +4,10 @@
   "private": true,
   "description": "Property Inspections UK: React website (web/) and admin portal (portal/). Run both with npm start.",
   "scripts": {
-    "start": "npm run build && node dev.mjs",
+    "start": "npm run build && npm run build:portal && node dev.mjs",
     "serve": "node dev.mjs",
     "build": "npm ci --prefix web && npm run build --prefix web",
+    "build:portal": "npm run build --prefix portal",
     "test": "cd portal && npm test"
   }
 }

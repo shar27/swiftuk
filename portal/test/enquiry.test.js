@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { onRequestPost } from "../../fettle-site/functions/api/enquiry.js";
+import { onRequestPost } from "../../worker/enquiry.js";
 
 const env = { RESEND_API_KEY: "test-key", ENQUIRY_FROM: "Site <enquiries@example.test>", ENQUIRY_TO: "owner@example.test, second@example.test" };
 const good = { fname: "Jo Example", user_number: "01234 567890", user_email: "jo@example.org", user_postcode: "ab1 2cd", user_enquiry: "Property inspection report", message: "Need a report for <b>1 Example Road</b>", current_url: "https://example.test/x", website: "" };

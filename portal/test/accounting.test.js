@@ -34,7 +34,6 @@ test("accounting is locked behind sign-in", async () => {
   assert.equal((await call("GET", "/api/acc/invoices", null, { signedIn: false })).status, 401);
   assert.equal((await call("GET", "/api/acc/export/invoices", null, { signedIn: false })).status, 401);
   const r = await raw("GET", "/accounting"); assert.equal(r.status, 302);
-  assert.equal((await raw("GET", "/accounting.js")).status, 302);
 });
 
 test("can't issue an invoice until your business details are set; then numbers run in sequence and never repeat", async () => {

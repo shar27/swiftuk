@@ -5,6 +5,13 @@ import assert from "node:assert/strict";
 process.env.DB_PATH = ":memory:";
 process.env.RESEND_API_KEY = "";
 process.env.NOTIFY_TO = "owner@example.com";
+// A stand-in for the built React app (web/dist), so these tests don't depend on running the front-end build.
+import fs from "node:fs"; import os from "node:os"; import path from "node:path";
+const dist = fs.mkdtempSync(path.join(os.tmpdir(), "portal-dist-"));
+fs.mkdirSync(path.join(dist, "assets"));
+fs.writeFileSync(path.join(dist, "index.html"), '<!doctype html><meta name="base" content="__BASE__"><div id="root"></div>');
+fs.writeFileSync(path.join(dist, "assets", "app-abc123.js"), "console.log(1)");
+process.env.WEB_DIST = dist;
 process.env.TRUST_PROXY = "1"; // lets each test act as a different client IP so the rate limiter does not leak between tests
 
 const { server } = await import("../server.js");
@@ -40,8 +47,14 @@ test("app and API are locked until sign-in; / redirects to /login", async () => 
   assert.equal((await call("GET", "/api/board", null, { auth: false })).status, 401);
   assert.equal((await call("POST", "/api/jobs", { title: "x" }, { auth: false })).status, 401);
   const r = await raw("GET", "/"); assert.equal(r.status, 302); assert.equal(r.headers.get("location"), "/login");
-  assert.equal((await raw("GET", "/app.js")).status, 302);
-  assert.equal((await raw("GET", "/login")).status, 200);
+  assert.equal((await raw("GET", "/inspections")).status, 302);
+  const login = await raw("GET", "/login"); assert.equal(login.status, 200);
+  assert.match(await login.text(), /<meta name="base" content="">/);                   // the shell, with BASE filled in
+  const asset = await raw("GET", "/assets/app-abc123.js"); assert.equal(asset.status, 200);
+  assert.match(asset.headers.get("cache-control"), /immutable/); assert.match(asset.headers.get("content-type"), /javascript/);
+  assert.equal((await raw("GET", "/assets/missing.js")).status, 404);
+  assert.equal((await raw("GET", "/assets/..%2Fserver.js")).status, 404);              // no way out of the assets folder
+  assert.equal((await raw("GET", "/app.js")).status, 404);
 });
 
 test("passwords are stored hashed, never in plain text", async () => {

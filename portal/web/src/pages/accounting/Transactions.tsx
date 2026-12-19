@@ -1,0 +1,224 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Dialog, Field, useConfirm } from "../../components/Dialog";
+import { api, BASE, fmtDate, money, parsePounds, poundsText, todayIso } from "../../lib";
+import { useToast } from "../../toast";
+import type { Category, Transaction } from "../../types";
+import type { AccountingData, Dialogs } from "../Accounting";
+import { fyRange, parseCsv, parseDate, vatOn } from "../accounting-helpers";
+
+export interface TxFilter { uncategorised?: boolean; from?: string; to?: string }
+
+const GROUPS: Record<string, string> = { income: "Money in", expense: "Money out (expenses)", other: "Not profit or loss" };
+function CategorySelect({ categories, value, onChange, id }: { categories: Category[]; value: string; onChange: (v: string) => void; id?: string }) {
+  return (
+    <select id={id} value={value} onChange={(e) => onChange(e.target.value)}>
+      <option value="">Choose category…</option>
+      {Object.entries(GROUPS).map(([k, label]) => (
+        <optgroup key={k} label={label}>{categories.filter((c) => c.kind === k).map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}</optgroup>
+      ))}
+    </select>
+  );
+}
+
+export function TransactionsView({ acc, dialogs, initial, consumeFilter }: { acc: AccountingData; dialogs: Dialogs; initial: TxFilter | null; consumeFilter: () => void }) {
+  const { toast, guard } = useToast();
+  const confirm = useConfirm();
+  const [fy0, fy1] = fyRange(acc.settings, 0);
+  const [from, setFrom] = useState(initial?.from || fy0);
+  const [to, setTo] = useState(initial?.to || fy1);
+  const [unc, setUnc] = useState(!!initial?.uncategorised);
+  const [txs, setTxs] = useState<Transaction[] | null>(null);
+  const vat = vatOn(acc.settings);
+  const { refreshInvoices } = acc;
+  useEffect(() => { consumeFilter(); /* the filter only seeds the first render */ }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { refreshInvoices().catch((e) => toast(e.message, true)); }, [refreshInvoices, toast]);
+
+  const load = useCallback(async () => {
+    const r = await api<{ transactions: Transaction[] }>("GET", `/api/acc/transactions?from=${from}&to=${to}${unc ? "&uncategorised=1" : ""}`);
+    setTxs(r.transactions);
+  }, [from, to, unc]);
+  useEffect(() => { load().catch((e) => toast(e.message, true)); }, [load, toast]);
+
+  const update = (t: Transaction, patch: Record<string, unknown>) => guard(async () => { await api("PATCH", `/api/acc/transactions/${t.id}`, patch); await refreshInvoices(); await load(); })();
+  const open = acc.invoices.filter((i) => i.status === "issued");
+
+  return (
+    <div>
+      <h2 className="pagehead">Transactions<small>Bank lines, payments and expenses</small></h2>
+      <div className="toolbar">
+        <Field id="tx-from" label="From"><input id="tx-from" type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></Field>
+        <Field id="tx-to" label="To"><input id="tx-to" type="date" value={to} onChange={(e) => setTo(e.target.value)} /></Field>
+        <div className="fld chk"><input id="tx-unc" type="checkbox" checked={unc} onChange={(e) => setUnc(e.target.checked)} /><label htmlFor="tx-unc">Only ones that need a category</label></div>
+        <span className="grow" />
+        <button className="btn" onClick={dialogs.openImport}>Import bank CSV</button>
+        <button className="btn" onClick={dialogs.openAddTx}>+ Add</button>
+        <a className="btn" href={`${BASE}/api/acc/export/transactions?from=${from}&to=${to}`} download="transactions.csv">Export CSV</a>
+      </div>
+      {txs && !txs.length ? (
+        <div className="empty"><b>{unc ? "Nothing needs attention" : "No transactions in this period"}</b>{unc ? "Every bank line has a category." : "Import your bank statement CSV, or add one by hand."}</div>
+      ) : txs && (
+        <div className="tablewrap">
+          <table className="tx">
+            <thead>
+              <tr>
+                {["Date", "Description", "Amount", "Category", vat ? "VAT in amount" : null, "Matched invoice", ""].map((t, i) => t === null ? null : <th key={i} scope="col" className={i === 2 ? "n" : ""}>{t || <span className="sr">Delete</span>}</th>)}
+              </tr>
+            </thead>
+            <tbody>
+              {txs.map((t) => {
+                const matched = t.invoice_id ? acc.invoices.find((i) => i.id === t.invoice_id) : null;
+                return (
+                  <tr key={t.id} className={!t.category && !t.invoice_id ? "attn" : ""}>
+                    <td>{fmtDate(t.date)}</td>
+                    <td className="desc">{t.description || <i>(no description)</i>}</td>
+                    <td className={"n " + (t.amount_pence > 0 ? "in" : "out")}>{(t.amount_pence > 0 ? "+" : "") + money(t.amount_pence)}</td>
+                    <td>{matched ? <span>Sales</span> : <CategorySelect categories={acc.categories} value={t.category || ""} onChange={(v) => update(t, { category: v })} />}</td>
+                    {vat && (
+                      <td>
+                        {t.amount_pence < 0 && (
+                          <input key={`${t.id}:${t.vat_pence}`} className="vatin" aria-label={`VAT included in “${t.description}”`} inputMode="decimal" defaultValue={t.vat_pence ? poundsText(t.vat_pence) : ""} placeholder="0.00"
+                            onBlur={(e) => {
+                              const raw = e.target.value.trim(), p = raw ? parsePounds(raw) : 0;
+                              if (Number.isNaN(p)) return toast("Enter VAT as an amount like 12.50", true);
+                              if (p !== (t.vat_pence || 0)) update(t, { vat_pence: p });
+                            }} />
+                        )}
+                      </td>
+                    )}
+                    <td>
+                      {t.amount_pence > 0 && (
+                        <select aria-label={`Match “${t.description}” to an invoice`} value={t.invoice_id ? String(t.invoice_id) : ""} onChange={(e) => update(t, { invoice_id: e.target.value || null })}>
+                          <option value="">Not an invoice</option>
+                          {open.filter((i) => i.id === t.invoice_id || i.balance_pence > 0).map((i) => <option key={i.id} value={i.id}>{`${i.number} · ${i.customer_name} · ${money(i.balance_pence)} due`}</option>)}
+                        </select>
+                      )}
+                    </td>
+                    <td>
+                      <button className="x" aria-label={`Delete “${t.description}”`} onClick={guard(async () => {
+                        if (!(await confirm({ title: "Delete this transaction?", message: `${fmtDate(t.date)}, ${money(t.amount_pence)}, ${t.description || "no description"}.${t.invoice_id ? " The invoice it was matched to will show as unpaid again." : ""}`, action: "Delete transaction" }))) return;
+                        await api("DELETE", `/api/acc/transactions/${t.id}`); await refreshInvoices(); await load();
+                      })}>×</button>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function AddTransactionDialog({ acc, onClose }: { acc: AccountingData; onClose: () => void }) {
+  const { toast, guard } = useToast();
+  const [f, setF] = useState({ date: todayIso(), dir: "out", desc: "", amt: "", cat: "", vat: "" });
+  const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF((p) => ({ ...p, [k]: e.target.value }));
+  const add = guard(async () => {
+    const p = parsePounds(f.amt); if (!(p > 0)) throw new Error("Enter the amount as a positive number, like 24.50");
+    const v = f.vat.trim() ? parsePounds(f.vat) : 0; if (Number.isNaN(v)) throw new Error("Enter VAT as an amount like 4.08");
+    await api("POST", "/api/acc/transactions", { date: f.date, description: f.desc, amount_pence: f.dir === "out" ? -p : p, category: f.cat, vat_pence: f.dir === "out" ? v : 0 });
+    toast("Transaction added"); onClose();
+  });
+  return (
+    <Dialog labelledBy="dlg-title" onClose={onClose}>
+      <div className="dlg">
+        <header><h2 id="dlg-title">Add a transaction</h2><button className="btn" type="button" onClick={onClose}>Close</button></header>
+        <div className="body">
+          <div className="grid2">
+            <Field id="t-date" label="Date"><input id="t-date" type="date" value={f.date} onChange={set("date")} autoFocus /></Field>
+            <Field id="t-dir" label="Type"><select id="t-dir" value={f.dir} onChange={set("dir")}><option value="out">Money out (an expense)</option><option value="in">Money in</option></select></Field>
+            <Field id="t-desc" label="Description"><input id="t-desc" value={f.desc} onChange={set("desc")} placeholder="e.g. Screwfix, taps and fittings" /></Field>
+            <Field id="t-amt" label="Amount (£)"><input id="t-amt" inputMode="decimal" value={f.amt} onChange={set("amt")} placeholder="0.00" /></Field>
+            <Field id="t-cat" label="Category"><CategorySelect id="t-cat" categories={acc.categories} value={f.cat} onChange={(v) => setF((p) => ({ ...p, cat: v }))} /></Field>
+            {vatOn(acc.settings) && <Field id="t-vat" label="VAT included (£)" hint="From the receipt. Leave blank if none."><input id="t-vat" inputMode="decimal" value={f.vat} onChange={set("vat")} placeholder="0.00" /></Field>}
+          </div>
+          <div className="foot"><span className="grow" /><button className="btn primary" onClick={add}>Add transaction</button></div>
+        </div>
+      </div>
+    </Dialog>
+  );
+}
+
+/* ---------- bank CSV import ---------- */
+function parseAmount(s: string | undefined): number | null {
+  let t = String(s ?? "").trim(); if (!t) return null;
+  const neg = /^\(.*\)$/.test(t) || t.startsWith("-"); t = t.replace(/[()£,\s-]/g, "");
+  const p = parsePounds(t); return Number.isNaN(p) ? null : neg ? -p : p;
+}
+const find = (head: string[], ...names: string[]) => head.findIndex((c) => names.some((n) => c.toLowerCase().includes(n)));
+
+export function ImportDialog({ onClose }: { onClose: () => void }) {
+  const { toast, guard } = useToast();
+  const [head, setHead] = useState<string[]>([]);
+  const [rows, setRows] = useState<string[][]>([]);
+  const [map, setMap] = useState({ date: -1, desc: -1, amt: -1, inn: -1, out: -1 });
+
+  const { items, bad } = useMemo(() => {
+    const items: { date: string; description: string; amount_pence: number }[] = [], bad: number[] = [];
+    if (!head.length) return { items, bad };
+    rows.forEach((r, i) => {
+      const date = parseDate(r[map.date]), desc = (r[map.desc] || "").trim();
+      let amt = map.amt >= 0 ? parseAmount(r[map.amt]) : null;
+      if (amt == null && (map.inn >= 0 || map.out >= 0)) {
+        const a = map.inn >= 0 ? parseAmount(r[map.inn]) : null, b = map.out >= 0 ? parseAmount(r[map.out]) : null;
+        amt = (a || 0) - Math.abs(b || 0); if (!amt) amt = null;
+      }
+      if (!date || amt == null || amt === 0) bad.push(i + 2); else items.push({ date, description: desc, amount_pence: amt });
+    });
+    return { items, bad };
+  }, [head, rows, map]);
+  const inn = items.filter((x) => x.amount_pence > 0).reduce((a, x) => a + x.amount_pence, 0);
+  const outt = items.filter((x) => x.amount_pence < 0).reduce((a, x) => a - x.amount_pence, 0);
+
+  const onFile = guard(async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const f = e.target.files?.[0]; if (!f) return;
+    if (f.size > 1_500_000) throw new Error("That file is too big. Try a shorter date range.");
+    const all = parseCsv(await f.text());
+    if (all.length < 2) throw new Error("That doesn’t look like a bank CSV (no rows found)");
+    const h = all[0].map((x) => x.trim().replace(/^\uFEFF/, ""));
+    const am = find(h, "amount", "value");
+    setMap({ date: find(h, "date"), desc: find(h, "description", "details", "memo", "narrative", "reference", "name"), amt: am, inn: am >= 0 ? -1 : find(h, "paid in", "money in", "credit"), out: am >= 0 ? -1 : find(h, "paid out", "money out", "debit", "withdraw") });
+    setHead(h); setRows(all.slice(1));
+  });
+
+  const col = (id: string, label: string, key: keyof typeof map, optional = true) => (
+    <Field id={id} label={label}>
+      <select id={id} value={map[key]} onChange={(e) => setMap({ ...map, [key]: Number(e.target.value) })}>
+        {optional && <option value={-1}>(none)</option>}
+        {head.map((c, i) => <option key={i} value={i}>{c || `Column ${i + 1}`}</option>)}
+      </select>
+    </Field>
+  );
+
+  return (
+    <Dialog wide labelledBy="dlg-title" onClose={onClose}>
+      <div className="dlg">
+        <header><h2 id="dlg-title">Import bank transactions</h2><button className="btn" type="button" onClick={onClose}>Close</button></header>
+        <div className="body">
+          <p>Download a CSV from your online banking, then choose it here. Anything already imported is skipped, so overlapping files are safe.</p>
+          <Field id="imp-file" label="Bank CSV file"><input id="imp-file" type="file" accept=".csv,text/csv" onChange={onFile} /></Field>
+          {head.length > 0 && (
+            <div>
+              <p className="hint">{`${rows.length} rows found. Tell me which column is which. Use either “Amount” (money out negative) or separate “Money in” and “Money out” columns.`}</p>
+              <div className="grid3">{col("m-date", "Date", "date", false)}{col("m-desc", "Description", "desc")}{col("m-amt", "Amount", "amt")}{col("m-in", "Money in", "inn")}{col("m-out", "Money out", "out")}</div>
+            </div>
+          )}
+          <div aria-live="polite">
+            {head.length > 0 && (
+              <>
+                <p><b>{`${items.length} transactions ready`}</b>{` · money in ${money(inn)} · money out ${money(outt)}`}{bad.length ? ` · ${bad.length} row${bad.length === 1 ? "" : "s"} skipped (no usable date or amount)` : ""}</p>
+                <p className="hint">Check these against your bank statement. Money in should be positive and money out negative. If it’s the wrong way round, pick the other column setup above.</p>
+                <div className="tablewrap"><table><tbody>{items.slice(0, 5).map((x, i) => <tr key={i}><td>{fmtDate(x.date)}</td><td>{x.description}</td><td className="n">{money(x.amount_pence)}</td></tr>)}</tbody></table></div>
+                <button className="btn primary" disabled={!items.length} onClick={guard(async () => {
+                  const r = await api<{ added: number; skipped: number }>("POST", "/api/acc/transactions/import", { rows: items });
+                  toast(`Imported ${r.added}${r.skipped ? `, skipped ${r.skipped} already imported` : ""}`); onClose();
+                })}>{`Import ${items.length}`}</button>
+              </>
+            )}
+          </div>
+        </div>
+      </div>
+    </Dialog>
+  );
+}

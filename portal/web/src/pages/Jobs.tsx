@@ -1,0 +1,280 @@
+import { useCallback, useEffect, useRef, useState, type DragEvent, type FormEvent } from "react";
+import { Dialog, useConfirm } from "../components/Dialog";
+import { Icon, Shell } from "../components/Shell";
+import { api, apiResult, BASE, fmtDay } from "../lib";
+import { useToast } from "../toast";
+import type { Board, EmailLogRow, Job } from "../types";
+
+const LABELS: Record<string, string> = { new: "New enquiry", quoted: "Quoted", booked: "Booked", in_progress: "In progress", done: "Done" };
+const today = () => new Date().toISOString().slice(0, 10);
+
+function matches(j: Job, q: string) {
+  q = q.toLowerCase();
+  return !q || [j.title, j.customer_name, j.address, j.customer_phone, j.description].some((s) => (s || "").toLowerCase().includes(q));
+}
+
+function Stat({ label, n, tone }: { label: string; n: number; tone?: string }) {
+  return <div className={"stat " + (tone || "")}><small>{label}</small><b>{n}</b></div>;
+}
+
+function Stats({ jobs }: { jobs: Job[] }) {
+  const open = jobs.filter((j) => j.status !== "done"), t = today(), wk = new Date(Date.now() + 7 * 864e5).toLocaleDateString("en-CA");
+  const late = open.filter((j) => j.due_date && j.due_date < t).length;
+  const soon = open.filter((j) => j.due_date && j.due_date >= t && j.due_date <= wk).length;
+  return (
+    <div className="stats">
+      <Stat label="Open jobs" n={open.length} />
+      <Stat label="In progress" n={jobs.filter((j) => j.status === "in_progress").length} />
+      <Stat label="Due in 7 days" n={soon} tone={soon ? "warn" : ""} />
+      <Stat label="Overdue" n={late} tone={late ? "bad" : ""} />
+    </div>
+  );
+}
+
+function Card({ job, dragging, onOpen, onDragStart, onDragEnd }: { job: Job; dragging: boolean; onOpen: () => void; onDragStart: (e: DragEvent) => void; onDragEnd: () => void }) {
+  const done = job.tasks.filter((t) => t.done).length;
+  const initials = job.customer_name.trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join("").toUpperCase();
+  return (
+    <button className={"job" + (dragging ? " dragging" : "")} type="button" draggable data-id={job.id} onClick={onOpen} onDragStart={onDragStart} onDragEnd={onDragEnd}>
+      <b>{job.title}</b>
+      {(job.customer_name || job.address) && (
+        <div className="sub">
+          {job.customer_name && <i className="av" aria-hidden="true">{initials}</i>}
+          <span>{[job.customer_name, job.address].filter(Boolean).join(" · ")}</span>
+        </div>
+      )}
+      <div className="meta">
+        {job.priority !== "normal" && <span className={`chip ${job.priority}`}>{job.priority}</span>}
+        {job.due_date && <span className={`chip ${job.status !== "done" && job.due_date < today() ? "late" : ""}`}>Due {fmtDay(job.due_date)}</span>}
+        {job.tasks.length > 0 && <span className={`chip ${done === job.tasks.length ? "ok" : ""}`}>✓ {done}/{job.tasks.length}</span>}
+      </div>
+    </button>
+  );
+}
+
+export default function JobsPage() {
+  const { toast, guard } = useToast();
+  const [board, setBoard] = useState<Board | null>(null);
+  const [filter, setFilter] = useState("");
+  const [open, setOpen] = useState<number | "new" | null>(null);
+  const [dragId, setDragId] = useState<number | null>(null);
+  const [over, setOver] = useState<string | null>(null);
+
+  const load = useCallback(async () => setBoard(await api<Board>("GET", "/api/board")), []);
+  useEffect(() => { load().catch((e) => toast(e.message, true)); }, [load, toast]);
+
+  async function drop(e: DragEvent<HTMLDivElement>, status: string) {
+    e.preventDefault(); setOver(null);
+    const id = Number(e.dataTransfer.getData("text/plain")); if (!id) return;
+    const others = [...e.currentTarget.querySelectorAll<HTMLElement>(".job:not(.dragging)")];
+    let index = others.findIndex((c) => { const r = c.getBoundingClientRect(); return e.clientY < r.top + r.height / 2; });
+    if (index < 0) index = others.length;
+    await api("POST", `/api/jobs/${id}/move`, { status, index });
+    await load();
+  }
+
+  if (!board) return <Shell title="Jobs" sub="Drag a card to move it along.">{null}</Shell>;
+  const { jobs, statuses } = board;
+
+  return (
+    <Shell
+      title="Jobs"
+      sub="Drag a card to move it along."
+      banner={!board.emailEnabled && <div className="banner">Email is OFF: set RESEND_API_KEY to send notifications. Events are logged as “skipped” until then.</div>}
+      actions={
+        <>
+          <label className="search">
+            <Icon name="search" />
+            <input type="search" placeholder="Search jobs…" aria-label="Search jobs" value={filter} onChange={(e) => setFilter(e.target.value)} />
+          </label>
+          <button className="btn primary" onClick={() => setOpen("new")}><Icon name="plus" />New job</button>
+        </>
+      }
+    >
+      <title>Jobs | Property Inspections UK admin</title>
+      <main id="main" className="page wideboard" tabIndex={-1}>
+        <Stats jobs={jobs} />
+        <div className="board" id="cols">
+          {statuses.map((s) => {
+            const list = jobs.filter((j) => j.status === s && matches(j, filter));
+            return (
+              <section key={s} className={"col s-" + s} aria-label={LABELS[s]}>
+                <h2>{LABELS[s]}<span>{list.length}</span></h2>
+                <div
+                  className={"cards" + (over === s ? " over" : "")}
+                  data-status={s}
+                  onDragOver={(e) => { e.preventDefault(); setOver(s); }}
+                  onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver(null); }}
+                  onDrop={guard((e: DragEvent<HTMLDivElement>) => drop(e, s))}
+                >
+                  {list.length ? list.map((j) => (
+                    <Card
+                      key={j.id}
+                      job={j}
+                      dragging={dragId === j.id}
+                      onOpen={() => setOpen(j.id)}
+                      onDragStart={(e) => {
+                        e.dataTransfer.setData("text/plain", String(j.id));
+                        e.dataTransfer.effectAllowed = "move";
+                        requestAnimationFrame(() => setDragId(j.id)); // after the browser has taken the drag picture
+                      }}
+                      onDragEnd={() => { setDragId(null); setOver(null); }}
+                    />
+                  )) : (
+                    <div className="empty">
+                      {filter ? `No jobs match “${filter}”` : <b>Nothing here yet</b>}
+                      {!filter && "Drag a job here, or open one and change its status."}
+                    </div>
+                  )}
+                </div>
+              </section>
+            );
+          })}
+        </div>
+      </main>
+      {open !== null && <JobDialog board={board} jobId={open === "new" ? null : open} reload={load} onClose={() => setOpen(null)} />}
+    </Shell>
+  );
+}
+
+const BLANK: Omit<Job, "id" | "tasks"> = { title: "", customer_name: "", customer_phone: "", customer_email: "", address: "", description: "", due_date: "", priority: "normal", status: "new" };
+
+function JobDialog({ board, jobId, reload, onClose }: { board: Board; jobId: number | null; reload: () => Promise<void>; onClose: () => void }) {
+  const { toast, guard } = useToast();
+  const confirm = useConfirm();
+  const isNew = jobId == null;
+  const job = isNew ? undefined : board.jobs.find((j) => j.id === jobId);
+  const [f, setF] = useState(() => ({ ...BLANK, ...(job ?? {}), due_date: job?.due_date ?? "" }));
+  const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF((p) => ({ ...p, [k]: e.target.value }));
+  const titleRef = useRef<HTMLInputElement>(null);
+  useEffect(() => titleRef.current?.focus(), []);
+
+  // tasks
+  const [taskTitle, setTaskTitle] = useState("");
+  const [taskDue, setTaskDue] = useState("");
+  const taskRef = useRef<HTMLInputElement>(null);
+  // email
+  const [msg, setMsg] = useState("");
+  const [sending, setSending] = useState(false);
+  const [log, setLog] = useState<EmailLogRow[] | null>(null);
+  const loadLog = useCallback(async () => { if (jobId != null) setLog(await api<EmailLogRow[]>("GET", `/api/jobs/${jobId}/emails`)); }, [jobId]);
+  useEffect(() => { loadLog().catch((e) => toast(e.message, true)); }, [loadLog, toast]);
+
+  if (!isNew && !job) return null;
+
+  const save = guard(async (e?: FormEvent) => {
+    e?.preventDefault();
+    const body = { title: f.title, customer_name: f.customer_name, customer_phone: f.customer_phone, customer_email: f.customer_email, address: f.address, description: f.description, due_date: f.due_date, priority: f.priority };
+    if (isNew) {
+      const j = await api<{ id: number }>("POST", "/api/jobs", body);
+      toast("Job created");
+      if (f.status !== "new") await api("POST", `/api/jobs/${j.id}/move`, { status: f.status });
+    } else {
+      await api("PATCH", `/api/jobs/${job!.id}`, body);
+      if (f.status !== job!.status) await api("POST", `/api/jobs/${job!.id}/move`, { status: f.status });
+      toast("Saved");
+    }
+    onClose();
+    await reload();
+  });
+
+  const addTask = guard(async () => {
+    if (!taskTitle.trim()) return;
+    await api("POST", `/api/jobs/${job!.id}/tasks`, { title: taskTitle, due_date: taskDue });
+    setTaskTitle(""); setTaskDue(""); await reload(); taskRef.current?.focus();
+  });
+
+  const sendEmail = guard(async () => {
+    if (!msg.trim()) return toast("Write a message first", true);
+    setSending(true);
+    try {
+      const r = await apiResult<{ detail?: string }>("POST", `/api/jobs/${job!.id}/email`, { message: msg });
+      if (r.ok) { toast("Email sent to customer"); setMsg(""); } else toast(r.data.detail || "Email not sent", true);
+    } finally { setSending(false); loadLog().catch(() => {}); }
+  });
+
+  const remove = guard(async () => {
+    const n = job!.tasks.length;
+    if (!(await confirm({ title: `Delete “${job!.title}”?`, message: `This permanently deletes the job${n ? ` and its ${n} task${n === 1 ? "" : "s"}` : ""}. It can’t be undone.`, action: "Delete job" }))) return;
+    await api("DELETE", `/api/jobs/${job!.id}`);
+    onClose(); await reload(); toast("Job deleted");
+  });
+
+  return (
+    <Dialog label={isNew ? "New job" : "Edit job"} onClose={onClose}>
+      <form className="dlg" onSubmit={save}>
+        <header>
+          <h2>{isNew ? "New job" : "Job #" + job!.id}</h2>
+          <button type="button" className="btn" onClick={onClose}>Close</button>
+        </header>
+        <div className="body">
+          <div className="grid">
+            <div className="full"><label htmlFor="f-title">Job title *</label><input id="f-title" ref={titleRef} value={f.title} onChange={set("title")} required maxLength={140} placeholder="e.g. Fix leaking tap, 12 High St" /></div>
+            <div><label htmlFor="f-customer_name">Customer name</label><input id="f-customer_name" value={f.customer_name} onChange={set("customer_name")} maxLength={120} autoComplete="off" /></div>
+            <div><label htmlFor="f-customer_phone">Phone</label><input id="f-customer_phone" type="tel" value={f.customer_phone} onChange={set("customer_phone")} maxLength={40} /></div>
+            <div><label htmlFor="f-customer_email">Customer email</label><input id="f-customer_email" type="email" value={f.customer_email} onChange={set("customer_email")} maxLength={200} /></div>
+            <div><label htmlFor="f-address">Address / postcode</label><input id="f-address" value={f.address} onChange={set("address")} maxLength={300} /></div>
+            <div><label htmlFor="f-status">Status</label>
+              <select id="f-status" value={f.status} onChange={set("status")}>{board.statuses.map((s) => <option key={s} value={s}>{LABELS[s]}</option>)}</select></div>
+            <div><label htmlFor="f-priority">Priority</label>
+              <select id="f-priority" value={f.priority} onChange={set("priority")}>{[["low", "Low"], ["normal", "Normal"], ["high", "High"], ["urgent", "Urgent"]].map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select></div>
+            <div><label htmlFor="f-due_date">Due date</label><input id="f-due_date" type="date" value={f.due_date ?? ""} onChange={set("due_date")} /></div>
+            <div className="full"><label htmlFor="f-description">Notes</label><textarea id="f-description" value={f.description} onChange={set("description")} maxLength={4000} rows={4} /></div>
+          </div>
+
+          {!isNew && job && (
+            <>
+              <div className="sec">
+                <h3>Tasks</h3>
+                <div>
+                  {job.tasks.length ? job.tasks.map((t) => (
+                    <div key={t.id} className={"task" + (t.done ? " done" : "")}>
+                      <input type="checkbox" checked={!!t.done} aria-label={"Done: " + t.title} onChange={guard(async (e) => { await api("PATCH", `/api/tasks/${t.id}`, { done: e.target.checked }); await reload(); })} />
+                      <span>{t.title}</span>
+                      {t.due_date && <small>due {fmtDay(t.due_date)}</small>}
+                      <button type="button" title="Delete task" aria-label={"Delete task " + t.title} onClick={guard(async () => { await api("DELETE", `/api/tasks/${t.id}`); await reload(); })}>×</button>
+                    </div>
+                  )) : <div className="empty"><b>No tasks yet</b>Add the first step below.</div>}
+                </div>
+                <div className="add">
+                  <input ref={taskRef} placeholder="Add a task…" aria-label="New task" value={taskTitle} onChange={(e) => setTaskTitle(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addTask(); } }} />
+                  <input type="date" aria-label="Task due date" value={taskDue} onChange={(e) => setTaskDue(e.target.value)} />
+                  <button type="button" className="btn" onClick={addTask}>Add</button>
+                </div>
+              </div>
+
+              {job.reports && job.reports.length > 0 && (
+                <div className="sec">
+                  <h3>Reports</h3>
+                  {job.reports.map((r) => (
+                    <p key={r.id}><a className="btn" href={`${BASE}/api/inspections/${r.id}/download`} download={r.filename}>Download report {r.iteration}</a><small> dated {r.date_text}</small></p>
+                  ))}
+                </div>
+              )}
+
+              <div className="sec">
+                <h3>Email</h3>
+                <p className="sub">{board.notifyTo ? `You’re alerted at ${board.notifyTo} when this job moves or its tasks change.` : "Set NOTIFY_TO to get alert emails."}</p>
+                <textarea id="em" placeholder="Write an update for the customer…" value={msg} onChange={(e) => setMsg(e.target.value)} />
+                <div className="add">
+                  <button type="button" className="btn" disabled={!job.customer_email || sending} onClick={sendEmail}>Email customer</button>
+                  {!job.customer_email && <small>Add a customer email above, then save, to enable.</small>}
+                </div>
+                <ul className="log">
+                  {log && log.length ? log.map((r, i) => (
+                    <li key={i}><span className={"st-" + r.status}>{r.status.toUpperCase()}</span>{` · ${r.subject} → ${r.to_addr} · ${r.created_at}`}{r.status !== "sent" && r.detail ? ` (${r.detail})` : ""}</li>
+                  )) : <li>Nothing sent yet</li>}
+                </ul>
+              </div>
+            </>
+          )}
+        </div>
+        <footer>
+          {!isNew ? <button type="button" className="btn danger" onClick={remove}>Delete job</button> : <span />}
+          <button className="btn primary" type="submit">{isNew ? "Create job" : "Save changes"}</button>
+        </footer>
+      </form>
+    </Dialog>
+  );
+}
+

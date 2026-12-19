@@ -58,7 +58,6 @@ test("uploads are locked down: sign-in required, file content-type required, jun
   const bad = await up("/api/inspections/inspect", Buffer.from("this is not a pdf"), "application/pdf"); assert.equal(bad.status, 400); assert.match((await bad.json()).error, /PDF/);
   const badDocx = await up("/api/inspections/template", Buffer.from("PK nope"), DOCX); assert.equal(badDocx.status, 400);
   assert.equal((await raw("GET", "/inspections")).status, 302);
-  assert.equal((await raw("GET", "/inspections.js")).status, 302);
 });
 
 test("real sample: the PDF reads correctly", { skip: !haveSamples && "sample files not in /docs" }, () => {

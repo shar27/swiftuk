@@ -11,6 +11,7 @@
     "start": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env server.js",
     "dev": "node --disable-warning=ExperimentalWarning --watch --env-file-if-exists=.env server.js",
     "test": "node --disable-warning=ExperimentalWarning --test test/*.test.js",
-    "user": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env scripts/users.js"
+    "user": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env scripts/users.js",
+    "build": "npm ci --prefix web && npm run build --prefix web"
   }
 }

@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const siteDir = path.join(root, "web", "dist");
-if (!fs.existsSync(path.join(siteDir, "index.html"))) { console.error("The website is not built yet. Run: npm run build"); process.exit(1); }
+if (!fs.existsSync(path.join(siteDir, "index.html"))) { console.error("The website is not built yet. Run: npm run build && npm run build:portal"); process.exit(1); }
 const SITE_PORT = Number(process.env.SITE_PORT) || 8080;
 const PORTAL_PORT = Number(process.env.PORTAL_PORT) || 3000;
 
