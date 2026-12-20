@@ -276,7 +276,8 @@ route("POST", "/api/leads/intake", (req, res, _m, b) => {
   const ok = secret.length >= 16 && given.length === secret.length && crypto.timingSafeEqual(Buffer.from(given), Buffer.from(secret));
   if (!secret) fail("Not found", 404);
   if (!ok) fail("Not allowed", 401);
-  const r = leads.create({ source: "website", name: b.name, email: b.email, phone: b.phone, address: b.postcode ? `Postcode ${b.postcode}` : b.address, service: b.service, message: b.message }, fail, { dedupe: true });
+  const r = leads.create({ source: "website", name: b.name, email: b.email, phone: b.phone, address: b.postcode ? `Postcode ${b.postcode}` : b.address, service: b.service, message: b.message,
+    note: /^[\w.-]{3,100}$/.test(String(b.site || "")) ? `Via ${b.site}` : "" }, fail, { dedupe: true }); // which of our websites it came from
   if (!r.duplicate) notify("lead_created", leads.get(r.id));
   json(res, 200, { ok: true, id: r.id, duplicate: r.duplicate });
 }, { open: true, limit: 30_000 });

@@ -29,7 +29,7 @@ export async function onRequestPost({ request, env }) {
   if (!d.name || !d.phone || !d.service || !d.message || !/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(d.email) || !d.postcode) return json(422, { ok: false, error: "Please fill in every field." });
 
   // Also drop it in the admin portal's Leads inbox (best effort: a portal outage must never lose the email below).
-  await sendToPortal(env, d);
+  await sendToPortal(env, { ...d, site: new URL(request.url).hostname });
 
   const to = String(env.ENQUIRY_TO || "").split(",").map((x) => x.trim()).filter(Boolean);
   if (!env.RESEND_API_KEY || !env.ENQUIRY_FROM || !to.length) { console.error("enquiry: RESEND_API_KEY, ENQUIRY_FROM or ENQUIRY_TO is not set"); return json(500, { ok: false }); }
@@ -58,7 +58,7 @@ async function sendToPortal(env, d) {
   try {
     await fetch(new URL("/api/leads/intake", env.PORTAL_URL), {
       method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${env.LEADS_SECRET}` },
-      body: JSON.stringify({ name: d.name, email: d.email, phone: d.phone, postcode: d.postcode, service: d.service, message: d.message }),
+      body: JSON.stringify({ name: d.name, email: d.email, phone: d.phone, postcode: d.postcode, service: d.service, message: d.message, site: d.site }),
       signal: AbortSignal.timeout(4000),
     });
   } catch { console.error("enquiry: could not reach the portal (the email still goes out)"); }
