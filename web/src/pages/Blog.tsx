@@ -15,7 +15,7 @@ export function BlogIndexPage() {
       <section className="page-hero">
         <div className="wrap">
           <Crumbs><Home /> / Guides</Crumbs>
-          <h1>Guides</h1>
+          <h1>Property inspection guides</h1>
           <p className="lead">Practical guides on property inspections for letting agents, landlords and solicitors.</p>
         </div>
       </section>

@@ -10,7 +10,7 @@ export default function HomePage() {
   return (
     <>
       <Seo
-        title="Property Inspections UK | Court of Protection & Empty Property Reports"
+        title="Property Inspections UK | Court of Protection Reports"
         desc="Regular inspections of empty and client property for Court of Protection solicitors, deputies and insurers. Meters read, every room photographed. Call 0333 360 6113."
         path="/"
         schema={[SCHEMA_BIZ, faqSchema(FAQ)]}
@@ -19,8 +19,8 @@ export default function HomePage() {
         <div className="wrap hero-grid">
           <div>
             <p className="eyebrow">Property inspection reports</p>
-            <h1>Empty property checked, <span>photographed and on record.</span></h1>
-            <p className="lead">Regular inspection reports for Court of Protection solicitors and deputies, and for properties whose insurer needs them checked while empty. Meters read, every door and window checked, every room photographed, visit after visit.</p>
+            <h1>Property inspections across the UK, <span>photographed and on record.</span></h1>
+            <p className="lead">Property inspection reports for Court of Protection solicitors and deputies, and for empty properties whose insurer needs them checked. Meters read, every door and window checked, every room photographed, visit after visit.</p>
             <div className="cta-row">
               <a className="btn btn-primary" href="#contact">Book an inspection</a>
               <a className="btn btn-ghost" href={`tel:${TEL}`}><Icon name="phone" size={20} /> {PHONE}</a>

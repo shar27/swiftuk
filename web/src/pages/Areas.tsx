@@ -15,7 +15,7 @@ export default function AreasPage() {
       <section className="page-hero">
         <div className="wrap">
           <Crumbs><Home /> / Areas</Crumbs>
-          <h1>Areas we cover</h1>
+          <h1>Property inspections and maintenance: areas we cover</h1>
           <p className="lead">We work across the UK. These pages give local detail for the towns and cities we’re asked about most. If yours isn’t listed, ask. We may still be able to help.</p>
           <div className="cta-row" style={{ marginTop: "1.5rem" }}>
             <Link className="btn btn-primary" to="/#quote">Get a free quote</Link>

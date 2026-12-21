@@ -18,7 +18,7 @@ export default function LandlordsPage() {
         <div className="wrap">
           <Crumbs><Home /> / Landlords</Crumbs>
           <p className="eyebrow" style={{ color: "var(--accent)" }}>For landlords</p>
-          <h1>Less hassle. More predictable income.</h1>
+          <h1>Landlord services and guaranteed rent.</h1>
           <p className="lead">Guaranteed rent, tidy turnarounds and maintenance handled for you.</p>
           <CtaRow><a className="btn btn-primary" href="#quote">Talk to us</a><CallButton /></CtaRow>
         </div>

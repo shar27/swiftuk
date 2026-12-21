@@ -16,7 +16,7 @@ export default function CommercialPage() {
         <div className="wrap">
           <Crumbs><Home /> / Commercial</Crumbs>
           <p className="eyebrow" style={{ color: "var(--accent)" }}>Commercial</p>
-          <h1>Maintenance that keeps your premises working.</h1>
+          <h1>Commercial property maintenance that keeps your premises working.</h1>
           <p className="lead">Planned and reactive maintenance for offices, shops and shared buildings, delivered by one accountable team.</p>
           <CtaRow><a className="btn btn-primary" href="#quote">Request a quote</a><CallButton /></CtaRow>
         </div>
