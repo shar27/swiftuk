@@ -1,7 +1,7 @@
 import { Link } from "react-router";
 import { GROUP_ORDER, PHONE, SCHEMA_BIZ, TOWNS } from "../content";
 import { Seo } from "../components/Seo";
-import { CallButton, Crumbs, Home } from "../components/ui";
+import { CallButton, Crumbs, Home, MaintLink } from "../components/ui";
 
 export default function AreasPage() {
   return (
@@ -29,10 +29,10 @@ export default function AreasPage() {
             <h2>{g}</h2>
             <div className="grid g3">
               {TOWNS.filter((t) => t.group === g).map((t) => (
-                <Link key={t.slug} className="card area-card" to={`/property-maintenance-${t.slug}/`}>
+                <MaintLink key={t.slug} slug={t.slug} className="card area-card">
                   <h3>{t.name}</h3>
                   <p>All of {t.name} and nearby</p>
-                </Link>
+                </MaintLink>
               ))}
             </div>
           </div>

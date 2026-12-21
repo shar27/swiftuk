@@ -1,7 +1,7 @@
 import { BY_SLUG, EMAIL, INSPECT_CITIES, PHONE, SCHEMA_BIZ, SITE, TEL, faqSchema, inspectCityUrl, join, type InspectPageConfig } from "../content";
 import { QuoteForm } from "../components/QuoteForm";
 import { Seo } from "../components/Seo";
-import { CallButton, CheckList, Crumbs, FaqList, Home, Ico, ReportHero } from "../components/ui";
+import { CallButton, CheckList, Crumbs, FaqList, Home, Ico, MaintLink, ReportHero } from "../components/ui";
 import { Link } from "react-router";
 
 export function InspectPage({ c, index }: { c: InspectPageConfig; index: number }) {
@@ -126,7 +126,7 @@ function LocalSection({ slug }: { slug: string }) {
           <h2>The properties we see in {t.name}.</h2>
           <p>{t.housing}</p>
           <p>Issues an inspection often picks up here: {t.issues.charAt(0).toLowerCase() + t.issues.slice(1)}</p>
-          <p>Found something that needs fixing? See <Link to={`/property-maintenance-${slug}/`}>property maintenance in {t.name}</Link>.</p>
+          <p>Found something that needs fixing? See <MaintLink slug={slug}>property maintenance in {t.name}</MaintLink>.</p>
         </div>
         <aside className="card facts">
           <h3>Where we inspect</h3>

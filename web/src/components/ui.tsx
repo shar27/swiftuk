@@ -1,7 +1,13 @@
 import type { ReactNode } from "react";
 import { Link } from "react-router";
-import { EMAIL, PHONE, TEL, type IconName } from "../content";
+import { EMAIL, PHONE, SISTER_SITES, TEL, type IconName } from "../content";
 import { Icon } from "./Icon";
+
+/** Link to a town's property maintenance page: ours, or the sister site that covers that town. */
+export function MaintLink({ slug, className, children }: { slug: string; className?: string; children: ReactNode }) {
+  const ext = SISTER_SITES[slug];
+  return ext ? <a className={className} href={ext}>{children}</a> : <Link className={className} to={`/property-maintenance-${slug}/`}>{children}</Link>;
+}
 
 export const Crumbs = ({ children }: { children: ReactNode }) => (
   <nav className="crumbs" aria-label="Breadcrumb">

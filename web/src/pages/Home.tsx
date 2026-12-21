@@ -4,7 +4,7 @@ import { ChatWidget } from "../components/ChatWidget";
 import { Icon } from "../components/Icon";
 import { QuoteForm } from "../components/QuoteForm";
 import { Seo } from "../components/Seo";
-import { ContactList, FaqList, Ico, ReportMock } from "../components/ui";
+import { ContactList, FaqList, Ico, MaintLink, ReportMock } from "../components/ui";
 
 export default function HomePage() {
   return (
@@ -125,7 +125,7 @@ export default function HomePage() {
           <div className="head"><p className="eyebrow">Areas we cover</p><h2>Property maintenance across the UK.</h2><p className="lead">We work in towns and cities across the UK. Here are some of the places we’re asked about most.</p></div>
           <ul className="chips">
             {TOP_TOWNS.map((x) => (
-              <li key={x}><Link to={`/property-maintenance-${x}/`}>{BY_SLUG[x].name}</Link></li>
+              <li key={x}><MaintLink slug={x}>{BY_SLUG[x].name}</MaintLink></li>
             ))}
             <li><Link className="more" to="/areas/">All areas →</Link></li>
           </ul>

@@ -39,6 +39,12 @@ export const TOWNS = towns as Town[];
 export const POSTS = posts as Post[];
 export const GROUP_ORDER = groups as string[];
 export const BY_SLUG: Record<string, Town> = Object.fromEntries(TOWNS.map((t) => [t.slug, t]));
+/** Towns covered by our own local maintenance sites: no maintenance page here, links go to that site instead
+ * (worker/index.js redirects the old URLs). */
+export const SISTER_SITES: Record<string, string> = {
+  bristol: "https://bristolpropertymaintenance.co.uk/bristol-property-maintenance",
+  manchester: "https://propertymaintenancemanchester.co.uk/manchester-property-maintenance",
+};
 export const TOP_TOWNS = ["london", "birmingham", "manchester", "liverpool", "leeds", "glasgow", "sheffield", "edinburgh", "bristol", "cardiff", "newcastle", "high-wycombe"];
 
 export const NAV: [to: string, label: string][] = [

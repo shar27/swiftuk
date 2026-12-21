@@ -1,5 +1,5 @@
 import type { ReactElement } from "react";
-import { INSPECT_PAGES, POSTS, TOWNS } from "./content";
+import { INSPECT_PAGES, POSTS, SISTER_SITES, TOWNS } from "./content";
 import { BlogIndexPage, BlogPostPage } from "./pages/Blog";
 import AreasPage from "./pages/Areas";
 import { CityPage } from "./pages/City";
@@ -25,7 +25,7 @@ export const routes: AppRoute[] = [
   { url: "/thank-you", element: <ThankYouPage />, hidden: true },
   ...INSPECT_PAGES.map((c, i) => ({ url: c.url, element: <InspectPage c={c} index={i} />, hidden: c.draft })),
   { url: "/areas/", element: <AreasPage /> },
-  ...TOWNS.map((t) => ({ url: `/property-maintenance-${t.slug}/`, element: <CityPage t={t} /> })),
+  ...TOWNS.filter((t) => !SISTER_SITES[t.slug]).map((t) => ({ url: `/property-maintenance-${t.slug}/`, element: <CityPage t={t} /> })),
   { url: "/blog/", element: <BlogIndexPage /> },
   ...POSTS.map((p) => ({ url: `/blog/${p.slug}/`, element: <BlogPostPage post={p} /> })),
 ];

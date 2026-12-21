@@ -3,7 +3,7 @@ import { BY_SLUG, EMAIL, INSPECT_CITIES, inspectCityUrl, PHONE, SCHEMA_BIZ, SERV
 import { Icon } from "../components/Icon";
 import { QuoteForm } from "../components/QuoteForm";
 import { Seo } from "../components/Seo";
-import { CallButton, CheckList, Crumbs, FaqList, Home, ReportHero } from "../components/ui";
+import { CallButton, CheckList, Crumbs, FaqList, Home, ReportHero, MaintLink } from "../components/ui";
 
 export function cityMeta(t: Town) {
   const n = t.name;
@@ -133,7 +133,7 @@ export function CityPage({ t }: { t: Town }) {
           <p style={{ marginTop: "2rem" }}><strong>Also covering nearby:</strong></p>
           <ul className="chips">
             {t.nearby.map((x) => (
-              <li key={x}><Link to={`/property-maintenance-${x}/`}>{BY_SLUG[x].name}</Link></li>
+              <li key={x}><MaintLink slug={x}>{BY_SLUG[x].name}</MaintLink></li>
             ))}
             <li><Link className="more" to="/areas/">All areas →</Link></li>
           </ul>
