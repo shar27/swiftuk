@@ -40,8 +40,9 @@ export function InspectPage({ c, index }: { c: InspectPageConfig; index: number 
           <aside className="card facts">
             <h3>What is in every report</h3>
             <dl>
-              <dt>Cover</dt><dd>Property address, date, who it is prepared for and the number of issues found.</dd>
-              <dt>Findings</dt><dd>Each issue numbered, with a photo, a heading and a short description.</dd>
+              <dt>Cover</dt><dd>Who it is for, the property address, the inspector, the date and the visit number.</dd>
+              <dt>Meters</dt><dd>Water, electricity and gas readings, each photographed.</dd>
+              <dt>Property</dt><dd>Outside, every room and the loft hatch photographed, doors and windows checked, and anything changed since the last visit noted.</dd>
               <dt>Format</dt><dd>A Word document you can edit, forward or file. Each visit is numbered, so you can compare it with the last.</dd>
               <dt>Not included</dt><dd>It is not a structural survey, valuation or legal advice.</dd>
             </dl>
@@ -81,8 +82,8 @@ export function InspectPage({ c, index }: { c: InspectPageConfig; index: number 
           <div className="head"><p className="eyebrow">How it works</p><h2>Book, inspect, report.</h2></div>
           <div className="steps">
             <div className="step"><h3>Book</h3><p>Send the address, who the report is for and any access details. We confirm the date and price.</p></div>
-            <div className="step"><h3>We inspect</h3><p>We go through the property and photograph and note every issue we find.</p></div>
-            <div className="step"><h3>You get the report</h3><p>A clear numbered report to send on. Need repairs? We can quote them from the same findings.</p></div>
+            <div className="step"><h3>We inspect</h3><p>We read the meters, check the property is secure and photograph every room and the outside.</p></div>
+            <div className="step"><h3>You get the report</h3><p>A dated report with the visit number, ready to file or send on. Need repairs? We can quote them.</p></div>
           </div>
         </div>
       </section>

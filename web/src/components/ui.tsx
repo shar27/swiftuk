@@ -23,23 +23,23 @@ export function ReportMock() {
     <figure className="rep" aria-label="Example of a property inspection report page">
       <div className="rep-bar">
         <span>Example report</span>
-        <span>Visit 2</span>
+        <span>Visit 33</span>
       </div>
       <div className="rep-body">
         <p className="rep-k">Property inspection report</p>
         <h2>12 Example Road</h2>
-        <p className="rep-meta">Inspected 18 December 2026 &middot; Prepared for Example Lettings</p>
+        <p className="rep-meta">Inspected 18 December 2026 &middot; Prepared for Example &amp; Co Solicitors</p>
         <div className="rep-stats">
-          <p><b>7</b>issues found</p>
-          <p><b>3</b>fixed since last visit</p>
-          <p><b>1</b>new</p>
+          <p><b>3</b>meters read</p>
+          <p><b>11</b>areas photographed</p>
+          <p><b>1</b>change noted</p>
         </div>
         <div className="rep-find">
-          <div className="rep-photo" role="img" aria-label="Illustration of a ceiling stain"></div>
+          <div className="rep-photo" role="img" aria-label="Illustration of a room photograph"></div>
           <div>
-            <p className="rep-n">Finding 3 <em>New</em></p>
-            <h3>Bathroom: ceiling</h3>
-            <p>Brown stain about 30 cm across, directly above the bath. Damp to the touch. No active drip seen.</p>
+            <p className="rep-n">Bedroom 2 <em>Changed</em></p>
+            <h3>Windows locked</h3>
+            <p>Carpet partially taken up since the last visit.</p>
           </div>
         </div>
       </div>

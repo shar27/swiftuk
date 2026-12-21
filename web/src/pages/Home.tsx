@@ -10,8 +10,8 @@ export default function HomePage() {
   return (
     <>
       <Seo
-        title="Property Inspections UK | Property Inspection Reports"
-        desc="Property inspection reports for letting agents and solicitors across the UK. Every issue photographed, numbered and described. Repairs too. Call 0333 360 6113."
+        title="Property Inspections UK | Court of Protection & Empty Property Reports"
+        desc="Regular inspections of empty and client property for Court of Protection solicitors, deputies and insurers. Meters read, every room photographed. Call 0333 360 6113."
         path="/"
         schema={[SCHEMA_BIZ, faqSchema(FAQ)]}
       />
@@ -19,13 +19,13 @@ export default function HomePage() {
         <div className="wrap hero-grid">
           <div>
             <p className="eyebrow">Property inspection reports</p>
-            <h1>Know the condition of any property, <span>photographed and numbered.</span></h1>
-            <p className="lead">Inspection reports for letting agents and solicitors across the UK. Every issue gets a number, a photo and a plain description, in a report you can send straight on.</p>
+            <h1>Empty property checked, <span>photographed and on record.</span></h1>
+            <p className="lead">Regular inspection reports for Court of Protection solicitors and deputies, and for properties whose insurer needs them checked while empty. Meters read, every door and window checked, every room photographed, visit after visit.</p>
             <div className="cta-row">
               <a className="btn btn-primary" href="#contact">Book an inspection</a>
               <a className="btn btn-ghost" href={`tel:${TEL}`}><Icon name="phone" size={20} /> {PHONE}</a>
             </div>
-            <p className="hero-note">Found something? We can quote the repair from the same findings.</p>
+            <p className="hero-note">Something needs fixing? We are a maintenance firm too, so we can quote the repair.</p>
           </div>
           <ReportMock />
         </div>
@@ -34,8 +34,8 @@ export default function HomePage() {
       <div className="strip">
         <div className="wrap">
           <ul>
-            <li><Icon name="check" />Every finding numbered</li>
-            <li><Icon name="clock" />Photo for every issue</li>
+            <li><Icon name="check" />Meters read every visit</li>
+            <li><Icon name="clock" />Every room photographed</li>
             <li><Icon name="shield" />Fully insured</li>
             <li><Icon name="pin" />Covering the UK</li>
           </ul>
@@ -47,22 +47,22 @@ export default function HomePage() {
           <div className="head"><p className="eyebrow">Who it is for</p><h2>Reports built for the people who rely on them.</h2></div>
           <div className="bento">
             <article className="b-lg">
+              <Ico name="building" />
+              <h3>Court of Protection solicitors and deputies</h3>
+              <p>When a client cannot look after their home, you need to show it is being checked. We visit on the schedule you set, read the meters, check it is secure and photograph every room, in the same layout every time, with the visit number on the front.</p>
+              <p className="b-link"><Link to="/court-of-protection-property-inspection-report">Court of Protection reports &rarr;</Link></p>
+            </article>
+            <article>
+              <Ico name="shield" />
+              <h3>Empty property and insurance</h3>
+              <p>Unoccupied cover often depends on regular, recorded inspections. Each visit gives you a dated report to keep or send to the insurer.</p>
+              <p className="b-link"><Link to="/void-property-inspections">Empty property inspections &rarr;</Link></p>
+            </article>
+            <article>
               <Ico name="key" />
               <h3>Letting agents</h3>
-              <p>Periodic and mid-tenancy inspections, void checks and condition reports, written up so you can forward them to landlords as they are. The same layout every visit, so one report compares with the next.</p>
+              <p>Void and mid-tenancy inspections, and repairs quoted if anything needs fixing.</p>
               <p className="b-link"><Link to="/inspection-reports-for-letting-agents">Reports for letting agents &rarr;</Link></p>
-            </article>
-            <article>
-              <Ico name="building" />
-              <h3>Solicitors</h3>
-              <p>Factual, dated reports on a client’s property, including Court of Protection matters.</p>
-              <p className="b-link"><Link to="/inspection-reports-for-solicitors">Reports for solicitors &rarr;</Link></p>
-            </article>
-            <article>
-              <Ico name="wrench" />
-              <h3>Then we fix it</h3>
-              <p>Each finding is already photographed, so the repair is quick to quote.</p>
-              <p className="b-link"><a href="#services">Repairs &amp; maintenance &rarr;</a></p>
             </article>
           </div>
           <p className="center" style={{ marginTop: "2rem" }}><Link className="btn btn-primary" to="/property-inspection-reports">See what is in a report</Link></p>
@@ -89,8 +89,8 @@ export default function HomePage() {
           <div className="head"><p className="eyebrow">How it works</p><h2>Book, inspect, report.</h2></div>
           <div className="steps">
             <div className="step"><h3>Book the inspection</h3><p>Send the address and who the report is for. We confirm the date and price.</p></div>
-            <div className="step"><h3>We inspect and photograph</h3><p>Every issue found is photographed, numbered and described.</p></div>
-            <div className="step"><h3>You get the report</h3><p>A clear Word report, ready to send on. Repairs quoted from the same findings if you want them.</p></div>
+            <div className="step"><h3>We inspect and photograph</h3><p>We read the meters, check every door, window and gate, and photograph every room and the outside.</p></div>
+            <div className="step"><h3>You get the report</h3><p>A dated Word report with the visit number, ready to file or send to the insurer. Repairs quoted if anything needs fixing.</p></div>
           </div>
         </div>
       </section>

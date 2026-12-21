@@ -60,11 +60,11 @@ export function CityPage({ t }: { t: Town }) {
           <div>
             <p className="eyebrow">Property inspection reports</p>
             <h2>Inspection reports in {n}</h2>
-            <p>We inspect and photograph properties in {n} for letting agents and solicitors, and write up every finding in a clear numbered report.</p>
+            <p>We inspect and photograph properties in {n} for Court of Protection solicitors, deputies and letting agents, including regular checks on empty homes for insurance.</p>
             <p><a className="btn btn-primary" href="#quote">Book your next property inspection report</a></p>
           </div>
           <div>
-            <CheckList items={["Periodic, mid-tenancy and void inspections", "Court of Protection and client property reports", "Repairs quoted from the same findings"]} />
+            <CheckList items={["Court of Protection and client property reports", "Empty property checks for insurers", "Repairs quoted if anything needs fixing"]} />
             <p><Link to={INSPECT_CITIES.includes(t.slug) ? inspectCityUrl(t.slug) : "/property-inspection-reports"}><strong>{INSPECT_CITIES.includes(t.slug) ? `Property inspection reports in ${n} →` : "What is in a report →"}</strong></Link></p>
           </div>
         </div>
