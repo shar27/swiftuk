@@ -11,6 +11,7 @@ export function InspectPage({ c, index }: { c: InspectPageConfig; index: number 
         title={c.title}
         desc={c.desc}
         path={c.url}
+        noindex={c.draft}
         schema={[
           SCHEMA_BIZ,
           { "@context": "https://schema.org", "@type": "Service", serviceType: "Property inspection report", name: c.svcName, provider: { "@id": SITE + "/#business" }, areaServed: { "@type": "Country", name: "United Kingdom" }, url: SITE + c.url },

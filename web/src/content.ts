@@ -142,13 +142,14 @@ export interface InspectPageConfig {
   formSub: string;
   pre: string;
   audiences?: boolean; // the "who it is for" section, on the main reports page only
+  draft?: boolean; // not live yet: noindex, left out of the sitemap and the navigation
 }
 
 export const INSPECT_PAGES: InspectPageConfig[] = [
   {
     url: "/property-inspection-reports",
-    title: "Property Inspection Reports UK | Book a Report",
-    desc: "Photo-led property inspection reports for letting agents and solicitors across the UK. Every issue numbered, photographed and described. Call 0333 360 6113.",
+    title: "Property Inspections UK | Photographed Inspection Reports",
+    desc: "Property inspections across the UK for letting agents and solicitors. A property inspection report with every issue numbered, photographed and described. Call 0333 360 6113.",
     crumb: "Inspection reports", eyebrow: "Property inspection reports", h1: "Book your next property inspection report.",
     lead: "Clear, photographed findings on the condition of a property, for letting agents and solicitors across the UK.",
     splitEyebrow: "A report you can act on", splitH2: "Every issue photographed, numbered and described.",
@@ -246,8 +247,29 @@ export const INSPECT_PAGES: InspectPageConfig[] = [
     svcName: "Mid-tenancy inspection reports", ctaLabel: "Book a mid-tenancy inspection",
     formTitle: "Book an inspection", formSub: "Send the address, tenancy start date and access details.", pre: "Mid-tenancy inspection report",
   },
+  {
+    // DRAFT: we do not offer this service yet. Remove `draft` only once we do, and check what the Home Office
+    // currently requires of the person who writes the report before saying who can issue one.
+    draft: true,
+    url: "/property-inspection-report-uk-visa-immigration",
+    title: "Property Inspection Report for UK Visa & Immigration | Inspections UK",
+    desc: "Property inspection reports for UK visa and immigration applications: a dated, photographed record of the home. Call 0333 360 6113.",
+    crumb: "Visa and immigration reports", eyebrow: "UK visa and immigration", h1: "Property inspection reports for UK visa and immigration applications.",
+    lead: "A dated, photographed record of the property you will live in, written up clearly so you can include it with your application.",
+    splitEyebrow: "For applicants and sponsors", splitH2: "A clear record of the home.",
+    splitP: "Some applications ask for evidence about the accommodation. We inspect the property, record its rooms and condition with photographs, and write the findings up factually. Check the current guidance for your visa route to see what evidence is required.",
+    bullets: ["Room-by-room record with photographs", "Numbered, dated findings", "Address and date on the cover", "A report you can save and send on", "Repairs quoted from the same findings if the property needs work"],
+    faq: [
+      ["Do I need a property inspection report for my visa?", "It depends on the visa route and your circumstances. Check the current Home Office guidance for your application, or ask your adviser."],
+      ["Is this legal or immigration advice?", "No. We report the condition of the property factually. Decisions about your application stay with you and your adviser."],
+      COMMON_FAQ[1],
+      COMMON_FAQ[2],
+    ],
+    svcName: "Property inspection report for UK visa and immigration", ctaLabel: "Book a visa property inspection",
+    formTitle: "Book a property inspection", formSub: "Send the address and your visa route. We will confirm the date and price.", pre: "Property inspection report (visa and immigration)",
+  },
   ...(
-    [["london", "London"], ["manchester", "Manchester"], ["northampton", "Northampton"], ["high-wycombe", "High Wycombe"]] as const
+    [["london", "London"], ["manchester", "Manchester"], ["northampton", "Northampton"], ["high-wycombe", "High Wycombe"], ["birmingham", "Birmingham"], ["leeds", "Leeds"], ["liverpool", "Liverpool"], ["sheffield", "Sheffield"], ["bristol", "Bristol"]] as const
   ).map(([slug, name]): InspectPageConfig => ({
     url: `/property-inspection-report-${slug}`,
     title: `Property Inspection Report ${name} | Inspections UK`,

@@ -23,7 +23,7 @@ export const routes: AppRoute[] = [
   { url: "/commercial", element: <CommercialPage /> },
   { url: "/privacy", element: <PrivacyPage /> },
   { url: "/thank-you", element: <ThankYouPage />, hidden: true },
-  ...INSPECT_PAGES.map((c, i) => ({ url: c.url, element: <InspectPage c={c} index={i} /> })),
+  ...INSPECT_PAGES.map((c, i) => ({ url: c.url, element: <InspectPage c={c} index={i} />, hidden: c.draft })),
   { url: "/areas/", element: <AreasPage /> },
   ...TOWNS.map((t) => ({ url: `/property-maintenance-${t.slug}/`, element: <CityPage t={t} /> })),
   { url: "/blog/", element: <BlogIndexPage /> },
