@@ -129,6 +129,7 @@ export const COMMON_FAQ: Faq[] = [
   ["Which areas do you cover?", "We work across the UK. Give us the property postcode when you book and we will confirm cover and timings."],
   ["What format is the report in?", "A Word document, so you can edit it, forward it or add it to a file. Each report carries the date and an iteration number."],
   ["Can you carry out any repairs we find?", "Yes. We are a property maintenance firm, so we can quote the repairs from the same findings, or you can use your own contractors."],
+  ["How much does a property inspection report cost?", "From £140. The final price depends on the size of the property, where it is and how many visits you need. We confirm it before we book the visit."],
 ];
 
 export interface InspectPageConfig {
@@ -155,7 +156,7 @@ export interface InspectPageConfig {
 }
 
 /** Towns with their own /property-inspection-report-<slug> page. */
-export const INSPECT_CITIES = ["london", "manchester", "birmingham", "leeds", "liverpool", "sheffield", "bristol", "northampton", "high-wycombe"];
+export const INSPECT_CITIES = ["london", "manchester", "birmingham", "leeds", "liverpool", "sheffield", "bristol", "nottingham", "leicester", "derby", "stockport", "northampton", "high-wycombe"];
 export const inspectCityUrl = (slug: string) => `/property-inspection-report-${slug}`;
 
 export const INSPECT_PAGES: InspectPageConfig[] = [
@@ -291,7 +292,7 @@ export const INSPECT_PAGES: InspectPageConfig[] = [
     splitEyebrow: `In ${name}`, splitH2: `Inspections across ${name}.`,
     splitP: `We inspect properties across all of ${name} for letting agents and solicitors. Local repairs can be quoted from the same findings.`,
     bullets: ["Periodic and mid-tenancy inspections", "Void property checks", "Court of Protection and client property reports", `All of ${name} and the surrounding areas`, "Repairs quoted from the same findings"],
-    faq: [COMMON_FAQ[0], [`Which parts of ${name} do you cover?`, `We cover all of ${name} and the surrounding areas. Add the postcode when you book and we will confirm timings.`], COMMON_FAQ[2]],
+    faq: [COMMON_FAQ[0], [`Which parts of ${name} do you cover?`, `We cover all of ${name} and the surrounding areas. Add the postcode when you book and we will confirm timings.`], COMMON_FAQ[2], COMMON_FAQ[4]],
     svcName: `Property inspection reports in ${name}`, ctaLabel: `Book an inspection in ${name}`,
     formTitle: `Book an inspection in ${name}`, formSub: "Send the address and who the report is for.", pre: `Inspection report, ${name}`,
   }; }),
