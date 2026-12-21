@@ -1,5 +1,5 @@
 import { Link } from "react-router";
-import { BY_SLUG, EMAIL, PHONE, SCHEMA_BIZ, SERVICES, SITE, TEL, faqSchema, type Faq, type Town } from "../content";
+import { BY_SLUG, EMAIL, INSPECT_CITIES, inspectCityUrl, PHONE, SCHEMA_BIZ, SERVICES, SITE, TEL, faqSchema, type Faq, type Town } from "../content";
 import { Icon } from "../components/Icon";
 import { QuoteForm } from "../components/QuoteForm";
 import { Seo } from "../components/Seo";
@@ -65,7 +65,7 @@ export function CityPage({ t }: { t: Town }) {
           </div>
           <div>
             <CheckList items={["Periodic, mid-tenancy and void inspections", "Court of Protection and client property reports", "Repairs quoted from the same findings"]} />
-            <p><Link to="/property-inspection-reports"><strong>What is in a report →</strong></Link></p>
+            <p><Link to={INSPECT_CITIES.includes(t.slug) ? inspectCityUrl(t.slug) : "/property-inspection-reports"}><strong>{INSPECT_CITIES.includes(t.slug) ? `Property inspection reports in ${n} →` : "What is in a report →"}</strong></Link></p>
           </div>
         </div>
       </section>

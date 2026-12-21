@@ -26,6 +26,8 @@ export interface Town {
 export interface Post {
   slug: string;
   date: string;
+  /** Last real change to the text, if after `date`. */
+  updated?: string;
   title: string;
   desc: string;
   h1: string;
@@ -143,13 +145,18 @@ export interface InspectPageConfig {
   pre: string;
   audiences?: boolean; // the "who it is for" section, on the main reports page only
   draft?: boolean; // not live yet: noindex, left out of the sitemap and the navigation
+  town?: string; // town slug, for the local inspection pages
 }
+
+/** Towns with their own /property-inspection-report-<slug> page. */
+export const INSPECT_CITIES = ["london", "manchester", "birmingham", "leeds", "liverpool", "sheffield", "bristol", "northampton", "high-wycombe"];
+export const inspectCityUrl = (slug: string) => `/property-inspection-report-${slug}`;
 
 export const INSPECT_PAGES: InspectPageConfig[] = [
   {
     url: "/property-inspection-reports",
     title: "Property Inspections UK | Photographed Inspection Reports",
-    desc: "Property inspections across the UK for letting agents and solicitors. A property inspection report with every issue numbered, photographed and described. Call 0333 360 6113.",
+    desc: "Property inspections across the UK for letting agents and solicitors: every issue numbered, photographed and described. Call 0333 360 6113.",
     crumb: "Inspection reports", eyebrow: "Property inspection reports", h1: "Book your next property inspection report.",
     lead: "Clear, photographed findings on the condition of a property, for letting agents and solicitors across the UK.",
     splitEyebrow: "A report you can act on", splitH2: "Every issue photographed, numbered and described.",
@@ -268,10 +275,9 @@ export const INSPECT_PAGES: InspectPageConfig[] = [
     svcName: "Property inspection report for UK visa and immigration", ctaLabel: "Book a visa property inspection",
     formTitle: "Book a property inspection", formSub: "Send the address and your visa route. We will confirm the date and price.", pre: "Property inspection report (visa and immigration)",
   },
-  ...(
-    [["london", "London"], ["manchester", "Manchester"], ["northampton", "Northampton"], ["high-wycombe", "High Wycombe"], ["birmingham", "Birmingham"], ["leeds", "Leeds"], ["liverpool", "Liverpool"], ["sheffield", "Sheffield"], ["bristol", "Bristol"]] as const
-  ).map(([slug, name]): InspectPageConfig => ({
-    url: `/property-inspection-report-${slug}`,
+  ...INSPECT_CITIES.map((slug): InspectPageConfig => { const name = BY_SLUG[slug].name; return {
+    town: slug,
+    url: inspectCityUrl(slug),
     title: `Property Inspection Report ${name} | Inspections UK`,
     desc: `Property inspection reports in ${name}: photographed, numbered findings for letting agents and solicitors. Call ${PHONE}.`,
     crumb: `Inspection reports in ${name}`, eyebrow: BY_SLUG[slug].group, h1: `Property inspection reports in ${name}.`,
@@ -282,7 +288,7 @@ export const INSPECT_PAGES: InspectPageConfig[] = [
     faq: [COMMON_FAQ[0], [`Which parts of ${name} do you cover?`, `We cover all of ${name} and the surrounding areas. Add the postcode when you book and we will confirm timings.`], COMMON_FAQ[2]],
     svcName: `Property inspection reports in ${name}`, ctaLabel: `Book an inspection in ${name}`,
     formTitle: `Book an inspection in ${name}`, formSub: "Send the address and who the report is for.", pre: `Inspection report, ${name}`,
-  })),
+  }; }),
 ];
 
 export const join = (items: string[]) => (items.length === 1 ? items[0] : items.slice(0, -1).join(", ") + " and " + items[items.length - 1]);

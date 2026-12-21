@@ -45,7 +45,7 @@ export function BlogPostPage({ post }: { post: Post }) {
         path={path}
         schema={[
           SCHEMA_BIZ,
-          { "@context": "https://schema.org", "@type": "Article", headline: plain(post.h1), description: plain(post.desc), datePublished: post.date, dateModified: post.date, mainEntityOfPage: SITE + path, author: { "@id": SITE + "/#business" }, publisher: { "@id": SITE + "/#business" }, image: SITE + "/img/og.png" },
+          { "@context": "https://schema.org", "@type": "Article", headline: plain(post.h1), description: plain(post.desc), datePublished: post.date, dateModified: post.updated ?? post.date, mainEntityOfPage: SITE + path, author: { "@id": SITE + "/#business" }, publisher: { "@id": SITE + "/#business" }, image: SITE + "/img/og.png" },
         ]}
       />
       <section className="page-hero">

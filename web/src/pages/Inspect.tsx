@@ -1,4 +1,4 @@
-import { EMAIL, PHONE, SCHEMA_BIZ, SITE, TEL, faqSchema, type InspectPageConfig } from "../content";
+import { BY_SLUG, EMAIL, INSPECT_CITIES, PHONE, SCHEMA_BIZ, SITE, TEL, faqSchema, inspectCityUrl, join, type InspectPageConfig } from "../content";
 import { QuoteForm } from "../components/QuoteForm";
 import { Seo } from "../components/Seo";
 import { CallButton, CheckList, Crumbs, FaqList, Home, Ico, ReportHero } from "../components/ui";
@@ -61,6 +61,21 @@ export function InspectPage({ c, index }: { c: InspectPageConfig; index: number 
         </section>
       )}
 
+      {c.town && <LocalSection slug={c.town} />}
+
+      {c.audiences && (
+        <section className="section">
+          <div className="wrap">
+            <div className="head"><p className="eyebrow">Local pages</p><h2>Property inspection reports near you.</h2></div>
+            <ul className="chips">
+              {INSPECT_CITIES.map((s) => (
+                <li key={s}><Link to={inspectCityUrl(s)}>Property inspection reports in {BY_SLUG[s].name}</Link></li>
+              ))}
+            </ul>
+          </div>
+        </section>
+      )}
+
       <section className="section dark" id="how">
         <div className="wrap">
           <div className="head"><p className="eyebrow">How it works</p><h2>Book, inspect, report.</h2></div>
@@ -97,5 +112,32 @@ export function InspectPage({ c, index }: { c: InspectPageConfig; index: number 
         </div>
       </section>
     </>
+  );
+}
+
+function LocalSection({ slug }: { slug: string }) {
+  const t = BY_SLUG[slug];
+  const others = INSPECT_CITIES.filter((s) => s !== slug && t.nearby.includes(s));
+  return (
+    <section className="section">
+      <div className="wrap split">
+        <div>
+          <p className="eyebrow">Inspecting in {t.name}</p>
+          <h2>The properties we see in {t.name}.</h2>
+          <p>{t.housing}</p>
+          <p>Issues an inspection often picks up here: {t.issues.charAt(0).toLowerCase() + t.issues.slice(1)}</p>
+          <p>Found something that needs fixing? See <Link to={`/property-maintenance-${slug}/`}>property maintenance in {t.name}</Link>.</p>
+        </div>
+        <aside className="card facts">
+          <h3>Where we inspect</h3>
+          <dl>
+            <dt>Areas</dt><dd>{join(t.areas)}, and the rest of {t.name}.</dd>
+            <dt>Postcodes</dt><dd>{t.postcodes}</dd>
+            <dt>Council</dt><dd>{t.council}. Check its rules on licensing rented homes before you let.</dd>
+            {others.length > 0 && <><dt>Nearby</dt><dd>{others.map((s, i) => <span key={s}>{i > 0 && ", "}<Link to={inspectCityUrl(s)}>{BY_SLUG[s].name}</Link></span>)}</dd></>}
+          </dl>
+        </aside>
+      </div>
+    </section>
   );
 }
