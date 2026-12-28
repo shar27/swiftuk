@@ -47,6 +47,9 @@ function Card({ job, dragging, onOpen, onDragStart, onDragEnd }: { job: Job; dra
         {job.priority !== "normal" && <span className={`chip ${job.priority}`}>{job.priority}</span>}
         {job.due_date && <span className={`chip ${job.status !== "done" && job.due_date < today() ? "late" : ""}`}>Due {fmtDay(job.due_date)}</span>}
         {job.tasks.length > 0 && <span className={`chip ${done === job.tasks.length ? "ok" : ""}`}>✓ {done}/{job.tasks.length}</span>}
+        {job.contractor_name && <span className="chip" title="Contractor">👷 {job.contractor_name}</span>}
+        {!!job.report_files && <span className="chip ok">Report in</span>}
+        {job.status !== "done" && !job.due_date && job.contractor_name && <span className="chip late" title="Jobs without a date don't appear in calendars">No date</span>}
       </div>
     </button>
   );
@@ -67,6 +70,15 @@ export default function JobsPage() {
 
   const load = useCallback(async () => setBoard(await api<Board>("GET", "/api/board")), []);
   useEffect(() => { load().catch((e) => toast(e.message, true)); }, [load, toast]);
+  // Contractors move jobs, tick tasks and upload reports from their portal: pick that up without a reload.
+  // Paused while a job is open, so nothing changes under your typing.
+  useEffect(() => {
+    if (open !== null || dragId !== null) return;
+    const t = setInterval(() => { if (document.visibilityState === "visible") load().catch(() => {}); }, 30_000);
+    const back = () => { if (document.visibilityState === "visible") load().catch(() => {}); };
+    document.addEventListener("visibilitychange", back);
+    return () => { clearInterval(t); document.removeEventListener("visibilitychange", back); };
+  }, [load, open, dragId]);
 
   async function drop(e: DragEvent<HTMLDivElement>, status: string) {
     e.preventDefault(); setOver(null);
@@ -303,7 +315,7 @@ function JobDialog({ board, crew, jobId, reload, onClose }: { board: Board; crew
               <select id="f-status" value={f.status} onChange={set("status")}>{board.statuses.map((s) => <option key={s} value={s}>{LABELS[s]}</option>)}</select></div>
             <div><label htmlFor="f-priority">Priority</label>
               <select id="f-priority" value={f.priority} onChange={set("priority")}>{[["low", "Low"], ["normal", "Normal"], ["high", "High"], ["urgent", "Urgent"]].map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select></div>
-            <div><label htmlFor="f-due_date">Due date</label><input id="f-due_date" type="date" value={f.due_date ?? ""} onChange={set("due_date")} /></div>
+            <div><label htmlFor="f-due_date">Due date (shows in calendars)</label><input id="f-due_date" type="date" value={f.due_date ?? ""} onChange={set("due_date")} /></div>
             <div><label htmlFor="f-contractor">Contractor</label>
               <select id="f-contractor" value={f.contractor} onChange={set("contractor")}><option value="">Not assigned</option>{crew.filter((c) => c.approved || String(c.id) === f.contractor).map((c) => <option key={c.id} value={c.id}>{c.name || c.email}</option>)}</select></div>
             <div><label htmlFor="f-price">Price to invoice (£)</label><input id="f-price" inputMode="decimal" value={f.price} onChange={set("price")} placeholder="Invoiced when the report is uploaded" maxLength={12} /></div>

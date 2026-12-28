@@ -215,3 +215,13 @@ test("calendar: a contractor's feed shows only their dated jobs; links can be re
   const all = cal.feed(cal.resetAdmin(), { calName: "All", portalLink: "https://portal.test", host: "portal.test" });
   assert.match(all, /SUMMARY:Someone else/); assert.match(all, /SUMMARY:✓ Damp inspection/); assert.match(all, /Contractor: (New Trade Ltd|Sam Fixer)/);
 });
+
+test("the admin board shows each job's contractor and whether the report is in", async () => {
+  const auth = await import("../auth.js");
+  await auth.createUser({ username: "boss", email: "boss@test.test", password: "a-long-password-1" });
+  const { id } = auth.startChallenge(auth.findUser("boss").id);
+  const token = auth.createSession(auth.findUser("boss").id); assert.ok(id);
+  const r = await (await real(base + "/api/board", { headers: { Cookie: `jb_session=${token}` } })).json();
+  const j = r.jobs.find((x) => x.id === jobId);
+  assert.equal(j.contractor_name, "Sam Fixer"); assert.ok(j.report_files >= 1); assert.ok(j.last_update);
+});

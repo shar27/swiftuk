@@ -3,7 +3,7 @@ export interface JobReport { id: number; filename: string; iteration: number; da
 export interface Job {
   id: number; title: string; customer_name: string; customer_phone: string; customer_email: string; address: string;
   description: string; due_date: string | null; priority: string; status: string; tasks: Task[]; reports?: JobReport[];
-  contractor_id?: number | null; price_pence?: number;
+  contractor_id?: number | null; price_pence?: number; contractor_name?: string; report_files?: number; last_update?: string;
 }
 export interface Board { jobs: Job[]; statuses: string[]; emailEnabled: boolean; notifyTo: string }
 export interface EmailLogRow { status: string; subject: string; to_addr: string; created_at: string; detail?: string }

@@ -157,7 +157,14 @@ route("POST", "/api/login/resend", async (req, res, _m, b) => {
 route("POST", "/api/logout", (req, res) => { auth.deleteSession(tokenOf(req)); json(res, 200, { ok: true }, { "Set-Cookie": cookie("", 0) }); }, { open: true });
 route("GET", "/api/me", (req, res) => { const u = currentUser(req); json(res, 200, { authenticated: !!u, username: u?.username }); }, { open: true });
 
-route("GET", "/api/board", (req, res) => json(res, 200, { statuses: STATUSES, jobs: board(), emailEnabled: !!process.env.RESEND_API_KEY, notifyTo: process.env.NOTIFY_TO || "" }));
+// The board also carries what contractors did in their portal, so it matches what they and the calendars see.
+const portalBits = () => {
+  const names = new Map(db.prepare("SELECT id, name, email FROM portal_accounts WHERE role = 'contractor'").all().map((r) => [r.id, r.name || r.email]));
+  const files = new Map(db.prepare("SELECT job_id, COUNT(*) n FROM job_files GROUP BY job_id").all().map((r) => [r.job_id, r.n]));
+  const last = new Map(db.prepare("SELECT job_id, MAX(created_at) at FROM job_updates GROUP BY job_id").all().map((r) => [r.job_id, r.at]));
+  return (j) => ({ ...j, contractor_name: j.contractor_id ? names.get(j.contractor_id) || "" : "", report_files: files.get(j.id) || 0, last_update: last.get(j.id) || "" });
+};
+route("GET", "/api/board", (req, res) => json(res, 200, { statuses: STATUSES, jobs: board().map(portalBits()), emailEnabled: !!process.env.RESEND_API_KEY, notifyTo: process.env.NOTIFY_TO || "" }));
 
 route("POST", "/api/jobs", (req, res, _m, b) => {
   const f = jobFields(b);
