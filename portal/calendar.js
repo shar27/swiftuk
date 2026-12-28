@@ -72,7 +72,7 @@ export function feed(token, { calName, portalLink, host }) {
     const done = j.status === "done";
     const details = [
       `Status: ${LABEL[j.status] || j.status}`,
-      j.customer_name && `Customer: ${j.customer_name}`, j.customer_phone && `Phone: ${j.customer_phone}`,
+      who.admin && j.customer_name && `Customer: ${j.customer_name}`, who.admin && j.customer_phone && `Phone: ${j.customer_phone}`, // contractors never get customer details
       who.admin && (j.contractor_name ? `Contractor: ${j.contractor_name}` : "Contractor: not assigned"),
       j.description && `\n${j.description}`, portalLink && `\n${portalLink}`,
     ].filter(Boolean).join("\n");

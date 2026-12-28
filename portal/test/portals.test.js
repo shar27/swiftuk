@@ -81,54 +81,62 @@ test("a customer session can't be used on the contractor portal", async () => {
   assert.equal((await b("GET", "/api/p/contractor/home")).status, 401);
 });
 
-test("the contractor sees only their job, posts progress and uploads the report", async () => {
+const JPG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(200, 1)]);
+test("the contractor sees where and when (no customer details), adds photos and presses Done", async () => {
   const k = browser("10.0.0.5");
   await signIn(k, "contractor", "sam@trade.test");
   const home = await (await k("GET", "/api/p/contractor/home")).json();
   assert.deepEqual(home.jobs.map((j) => j.id), [jobId]);
-  const [task] = home.jobs[0].tasks;
-  assert.equal((await k("PATCH", `/api/p/contractor/jobs/${jobId}`, { status: "in_progress" })).status, 200);
-  assert.equal((await k("PATCH", `/api/p/contractor/jobs/${jobId}`, { task_id: task.id, done: true })).status, 200);
-  assert.equal((await k("PATCH", `/api/p/contractor/jobs/${jobId}`, { note: "Loft checked, all dry." })).status, 200);
-  assert.equal((await k("PATCH", `/api/p/contractor/jobs/${jobId}`, { status: "done" })).status, 400, "only the report finishes a job");
+  const raw = JSON.stringify(home);
+  assert.ok(!/Jo Example|jo@example|customer_|price/i.test(raw), "no customer details or price for contractors");
+  const photo = (body, name = "IMG_1.jpg", id = jobId) => k("POST", `/api/p/contractor/jobs/${id}/photos?filename=${name}`, body, "application/octet-stream");
+  assert.equal((await k("POST", `/api/p/contractor/jobs/${jobId}/done`)).status, 400, "Done needs photos");
+  assert.equal((await photo(Buffer.from("%PDF-1.4 not a photo....."))).status, 400);
   const other = db.prepare("SELECT id FROM jobs WHERE title = 'Someone else'").get().id;
-  assert.equal((await k("PATCH", `/api/p/contractor/jobs/${other}`, { note: "x" })).status, 404);
-
-  const up = (q, body = PDF) => k("POST", `/api/p/contractor/jobs/${jobId}/report?${q}`, body, "application/pdf");
-  assert.equal((await up("filename=r.pdf&address=9%20Far")).status, 400, "wrong address is refused");
-  assert.equal((await up("filename=r.pdf&address=12%20High", Buffer.from("not a pdf"))).status, 400);
-  assert.equal(acc.listInvoices().length, 0);
-
+  assert.equal((await photo(JPG, "x.jpg", other)).status, 404, "not their job");
+  const a = await (await photo(JPG, "IMG_1.HEIC")).json(); // named HEIC but it's a JPEG: stored by what it is
+  assert.equal(a.filename, "IMG_1.jpg");
+  const b = await (await photo(JPG, "IMG_2.jpg")).json();
+  assert.equal((await k("DELETE", `/api/p/contractor/jobs/${jobId}/photos/${b.id}`)).status, 200);
+  await photo(JPG, "IMG_3.jpg");
   emails = [];
-  const r = await (await up("filename=Damp%20report.pdf&address=12%20high%20st")).json();
-  assert.equal(r.invoiced, true);
-  assert.equal(r.job.status, "done");
-  const [inv] = acc.listInvoices();
-  assert.equal(inv.status, "issued"); assert.equal(inv.total_pence, 18000); assert.equal(inv.job_id, jobId);
-  assert.ok(bookings.payable(inv), "the customer can pay it by card");
-  assert.ok(emails.some((e) => [].concat(e.to).includes("Jo@Example.org") && /Report ready/.test(e.subject)));
-  // Uploading again doesn't invoice twice (and the job is already finished).
-  assert.equal((await up("filename=again.pdf&address=12%20High")).status, 200);
-  assert.equal(acc.listInvoices().length, 1);
+  const done = await (await k("POST", `/api/p/contractor/jobs/${jobId}/done`)).json();
+  assert.equal(done.job.sent, true); assert.equal(done.job.photos.length, 2);
+  assert.ok(emails.some((e) => /Photos in, report needed/.test(e.subject)), "the office is told");
+  assert.ok(!emails.some((e) => [].concat(e.to).includes("Jo@Example.org")), "the customer isn't emailed yet");
+  assert.equal(acc.listInvoices().length, 0, "no invoice until we send the report");
+  assert.equal((await photo(JPG, "late.jpg")).status, 400, "locked after Done");
+  assert.equal(db.prepare("SELECT status FROM jobs WHERE id = ?").get(jobId).status, "in_progress");
 });
 
-test("the customer sees their job's progress, report and invoice, and nobody else's", async () => {
+test("we send the report: the customer sees it (not the photos), is emailed, and the invoice is issued", async () => {
+  const zip = portals.photosZip(jobId);
+  assert.equal(zip.readUInt32LE(0), 0x04034b50);
+  assert.equal((await portals.sendReport(jobId, Buffer.from("not pdf"), "r.pdf", fail).catch((e) => e.message)), "Upload the report as a PDF");
+  emails = [];
+  const r = await portals.sendReport(jobId, PDF, "Damp report.pdf", fail);
+  assert.equal(r.invoice.total_pence, 18000);
+  const [inv] = acc.listInvoices();
+  assert.equal(inv.status, "issued"); assert.equal(inv.job_id, jobId); assert.ok(bookings.payable(inv));
+  assert.ok(emails.some((e) => [].concat(e.to).includes("Jo@Example.org") && /report is ready/.test(e.subject)));
+  await portals.sendReport(jobId, PDF, "again.pdf", fail);
+  assert.equal(acc.listInvoices().length, 1, "never invoiced twice");
+
   const c = browser("10.0.0.6");
   await signIn(c, "customer", "jo@example.org");
   const d = await (await c("GET", "/api/p/customer/home")).json();
-  assert.deepEqual(d.jobs.map((j) => j.id), [jobId]);
-  const j = d.jobs[0];
+  const j = d.jobs.find((x) => x.id === jobId);
   assert.equal(j.stage, "Complete"); assert.equal(j.contractor, "Sam Fixer");
-  assert.ok(j.updates.some((u) => u.text === "Loft checked, all dry."));
+  assert.ok(j.files.every((f) => f.kind === "report") && j.files.length === 2);
   assert.equal(d.invoices.length, 1); assert.equal(d.owed_pence, 18000);
-  assert.ok(!("customer_phone" in j));
-  const file = await c("GET", `/api/p/customer/files/${j.files.at(-1).id}`);
-  assert.equal(file.status, 200); assert.equal(Buffer.from(await file.arrayBuffer()).toString("latin1").slice(0, 5), "%PDF-");
+  const file = await c("GET", `/api/p/customer/files/${j.files[0].id}`);
+  assert.equal(file.status, 200); assert.equal(file.headers.get("content-type"), "application/pdf");
+  const photoId = db.prepare("SELECT id FROM job_files WHERE job_id = ? AND kind = 'photo'").get(jobId).id;
+  assert.equal((await c("GET", `/api/p/customer/files/${photoId}`)).status, 404, "customers can't fetch raw photos");
 
   const o = browser("10.0.0.7");
   await signIn(o, "customer", "other@example.org");
-  const od = await (await o("GET", "/api/p/customer/home")).json();
-  assert.equal(od.invoices.length, 0);
+  assert.equal((await (await o("GET", "/api/p/customer/home")).json()).invoices.length, 0);
   assert.equal((await o("GET", `/api/p/customer/files/${j.files[0].id}`)).status, 404);
 });
 
@@ -201,7 +209,7 @@ test("calendar: a contractor's feed shows only their dated jobs; links can be re
   const path = new URL(l.url).pathname, ics = await (await real(base + path)).text();
   assert.match(ics, /^BEGIN:VCALENDAR\r\n/); assert.equal((ics.match(/BEGIN:VEVENT/g) || []).length, 1);
   const flat = ics.replace(/\r\n /g, "");
-  assert.match(flat, /SUMMARY:✓ Damp inspection – 12 High Street/); assert.match(flat, /side gate\\, code 12/); assert.match(flat, /DTSTAMP:\d{8}T\d{6}Z\r\n/);
+  assert.match(flat, /SUMMARY:✓ Damp inspection – 12 High Street/); assert.ok(!/Jo Example/.test(flat), "contractor feed has no customer details"); assert.match(flat, /side gate\\, code 12/); assert.match(flat, /DTSTAMP:\d{8}T\d{6}Z\r\n/);
   assert.ok(ics.split("\r\n").every((line) => Buffer.byteLength(line) <= 75), "lines are folded");
   // A new link stops the old one.
   await k("POST", "/api/p/contractor/calendar");
@@ -223,5 +231,5 @@ test("the admin board shows each job's contractor and whether the report is in",
   const token = auth.createSession(auth.findUser("boss").id); assert.ok(id);
   const r = await (await real(base + "/api/board", { headers: { Cookie: `jb_session=${token}` } })).json();
   const j = r.jobs.find((x) => x.id === jobId);
-  assert.equal(j.contractor_name, "Sam Fixer"); assert.ok(j.report_files >= 1); assert.ok(j.last_update);
+  assert.equal(j.contractor_name, "Sam Fixer"); assert.ok(j.report_files >= 1); assert.equal(j.photos, 2); assert.equal(j.photos_done, true);
 });

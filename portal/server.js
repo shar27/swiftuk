@@ -160,9 +160,10 @@ route("GET", "/api/me", (req, res) => { const u = currentUser(req); json(res, 20
 // The board also carries what contractors did in their portal, so it matches what they and the calendars see.
 const portalBits = () => {
   const names = new Map(db.prepare("SELECT id, name, email FROM portal_accounts WHERE role = 'contractor'").all().map((r) => [r.id, r.name || r.email]));
-  const files = new Map(db.prepare("SELECT job_id, COUNT(*) n FROM job_files GROUP BY job_id").all().map((r) => [r.job_id, r.n]));
+  const files = new Map(db.prepare("SELECT job_id, COUNT(*) n FROM job_files WHERE kind = 'report' GROUP BY job_id").all().map((r) => [r.job_id, r.n]));
+  const photos = new Map(db.prepare("SELECT job_id, COUNT(*) n FROM job_files WHERE kind = 'photo' GROUP BY job_id").all().map((r) => [r.job_id, r.n]));
   const last = new Map(db.prepare("SELECT job_id, MAX(created_at) at FROM job_updates GROUP BY job_id").all().map((r) => [r.job_id, r.at]));
-  return (j) => ({ ...j, contractor_name: j.contractor_id ? names.get(j.contractor_id) || "" : "", report_files: files.get(j.id) || 0, last_update: last.get(j.id) || "" });
+  return (j) => ({ ...j, contractor_name: j.contractor_id ? names.get(j.contractor_id) || "" : "", report_files: files.get(j.id) || 0, photos: photos.get(j.id) || 0, photos_done: !!j.photos_done_at, last_update: last.get(j.id) || "" });
 };
 route("GET", "/api/board", (req, res) => json(res, 200, { statuses: STATUSES, jobs: board().map(portalBits()), emailEnabled: !!process.env.RESEND_API_KEY, notifyTo: process.env.NOTIFY_TO || "" }));
 
@@ -372,6 +373,13 @@ route("POST", "/api/portal/contractors/(\\d+)/approve", (req, res, m) => { if (!
 route("DELETE", "/api/portal/contractors/(\\d+)", (req, res, m) => { if (!portals.removeContractor(idOf(m))) fail("Contractor not found", 404); json(res, 200, { ok: true }); });
 route("GET", "/api/jobs/(\\d+)/portal", (req, res, m) => { need(idOf(m)); json(res, 200, portals.adminJobExtras(idOf(m))); });
 route("GET", "/api/files/(\\d+)", (req, res, m) => sendFile(res, portals.fileFor(null, idOf(m))));
+route("GET", "/api/jobs/(\\d+)/photos.zip", (req, res, m) => {
+  const z = portals.photosZip(idOf(m)); if (!z) fail("No photos on this job", 404);
+  res.writeHead(200, { "Content-Type": "application/zip", "Content-Disposition": `attachment; filename="job-${idOf(m)}-photos.zip"`, "Content-Length": z.length, "Cache-Control": "private, no-store" });
+  res.end(z);
+});
+// We upload the finished report: the customer sees it in their portal, gets an email, and the invoice is issued.
+route("POST", "/api/jobs/(\\d+)/report", async (req, res, m, buf) => json(res, 200, await portals.sendReport(idOf(m), buf, q(req.url, "filename"), fail)), { raw: true, limit: 40_000_000 });
 
 const PCOOKIE = (role) => `jb_${role}`;
 // Lax, not Strict, so the link in the "report ready" email opens the portal signed in. Writes still need JSON or a PDF body, which a cross-site form can't send.
@@ -380,7 +388,7 @@ const ptoken = (req, role) => { const m = (req.headers.cookie || "").split(/;\s*
 const pme = (req, role) => { const a = portals.sessionAccount(ptoken(req, role), role); if (!a) fail("Please sign in", 401); return a; };
 function sendFile(res, f) {
   if (!f) fail("File not found", 404);
-  res.writeHead(200, { "Content-Type": "application/pdf", "Content-Disposition": `attachment; filename="${f.filename.replace(/[^\w .()-]/g, "_")}"`, "Content-Length": f.size, "Cache-Control": "private, no-store" });
+  res.writeHead(200, { "Content-Type": portals.fileType(f.filename), "Content-Disposition": `attachment; filename="${f.filename.replace(/[^\w .()-]/g, "_")}"`, "Content-Length": f.size, "Cache-Control": "private, no-store" });
   res.end(f.data);
 }
 const R = "(customer|contractor)";
@@ -445,11 +453,11 @@ route("POST", "/api/p/customer/book", async (req, res, _m, b) => {
   limitCard(clientIp(req));
   json(res, 200, await bookings.create({ ...b, email: a.email, site: "customer-portal" }, fail));
 }, { open: true, limit: 12_000 });
-route("PATCH", "/api/p/contractor/jobs/(\\d+)", (req, res, m, b) => json(res, 200, { job: portals.contractorUpdate(pme(req, "contractor"), idOf(m), b, fail) }), { open: true, limit: 10_000 });
-route("POST", "/api/p/contractor/jobs/(\\d+)/report", async (req, res, m, buf) => {
-  const a = pme(req, "contractor");
-  json(res, 200, await portals.uploadReport(a, idOf(m), buf, q(req.url, "filename"), q(req.url, "address"), fail));
-}, { open: true, raw: true, limit: 40_000_000 });
+// Contractors: add photos one at a time (so a weak phone signal only loses one), remove a wrong one, then press Done.
+route("POST", "/api/p/contractor/jobs/(\\d+)/photos", (req, res, m, buf) => json(res, 201, portals.uploadPhoto(pme(req, "contractor"), idOf(m), buf, q(req.url, "filename"), fail)),
+  { open: true, raw: true, limit: portals.PHOTO_MAX });
+route("DELETE", "/api/p/contractor/jobs/(\\d+)/photos/(\\d+)", (req, res, m) => json(res, 200, { job: portals.deletePhoto(pme(req, "contractor"), idOf(m), Number(m[2]), fail) }), { open: true });
+route("POST", "/api/p/contractor/jobs/(\\d+)/done", (req, res, m) => json(res, 200, { job: portals.finishPhotos(pme(req, "contractor"), idOf(m), fail) }), { open: true });
 
 /* ---------- static ---------- */
 // The admin front end is a React app built by `npm run build` into web/dist: one HTML shell for every page, plus hashed files under /assets.

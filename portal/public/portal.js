@@ -151,59 +151,57 @@ function contractor(d) {
   if (d.pending) return app.replaceChildren(top(d.me), h("main", {}, h("div", { class: "box narrow" }, h("h1", {}, "Thanks for signing up"),
     h("p", {}, `You're signed in as ${d.me.email}. We check every new contractor before sending work, and we'll be in touch soon.`),
     h("p", { class: "muted" }, "Once you're approved, the jobs we give you will appear here."))));
-  const open = d.jobs.filter((j) => j.status !== "done"), done = d.jobs.filter((j) => j.status === "done");
+  const todo = d.jobs.filter((j) => !j.sent && j.status !== "done"), sent = d.jobs.filter((j) => j.sent || j.status === "done");
   app.replaceChildren(top(d.me), h("main", {}, h("p", { class: "muted" }, `Signed in as ${d.me.name || d.me.email}`),
-    calendarBox(d), h("h1", {}, `Your jobs (${open.length})`), open.length ? open.map(workCard) : h("div", { class: "box" }, h("p", {}, "No open jobs assigned to you.")),
-    done.length ? [h("h1", {}, "Finished"), done.map(workCard)] : null));
+    calendarBox(d), h("h1", {}, `Your jobs (${todo.length})`), todo.length ? todo.map(workCard) : h("div", { class: "box" }, h("p", {}, "No jobs waiting for photos.")),
+    sent.length ? [h("h1", {}, "Sent"), sent.map(workCard)] : null));
 }
-function calendarBox(d) {
-  const box = h("details", { class: "box" }, h("summary", {}, h("strong", {}, "See your jobs in your calendar")));
-  const go = h("button", { class: "btn", type: "button" }, d.calendar ? "Get a new calendar link" : "Get my calendar link");
-  const intro = h("p", { class: "muted" }, "Your jobs appear in Google, Apple or Outlook Calendar on their dates and update by themselves. Jobs without a date don't show.",
-    d.calendar ? " You already have a link: making a new one stops the old one working, so add the new one to your calendar again." : "");
-  go.addEventListener("click", busy(go, async () => {
-    const l = await call("POST", "/calendar");
-    const url = h("input", { readonly: true, value: l.url, onfocus: (e) => e.target.select() });
-    box.replaceChildren(h("summary", {}, h("strong", {}, "See your jobs in your calendar")),
-      h("p", {}, "Choose your calendar:"),
-      h("p", {}, h("a", { class: "btn", href: l.google, target: "_blank", rel: "noopener" }, "Google Calendar"), " ",
-        h("a", { class: "btn alt", href: l.apple }, "Apple Calendar (iPhone, Mac)"), " ",
-        h("a", { class: "btn alt", href: l.outlook, target: "_blank", rel: "noopener" }, "Outlook")),
-      h("label", {}, "Or copy this link into any calendar app (\"subscribe by URL\")"), url,
-      h("p", { class: "muted" }, "Keep this link private: anyone with it can see your jobs. Google can take a few hours to show changes; Apple and Outlook are quicker."));
-    box.open = true;
-  }));
-  box.append(intro, go);
-  return box;
-}
+const kb = (n) => (n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.ceil(n / 1024)} KB`);
 function workCard(j) {
   const card = h("div", { class: "box" });
   const redraw = (nj) => card.replaceWith(workCard(nj));
-  const head = [h("div", { class: "row" }, h("h2", {}, j.address || j.title), h("span", { class: `chip ${j.status === "done" ? "done" : ""}` }, j.stage)),
-    h("p", {}, h("strong", {}, j.title), j.due_date ? ` · due ${day(j.due_date)}` : ""),
-    h("p", { class: "muted" }, [j.customer_name, j.customer_phone].filter(Boolean).join(" · ")), j.description ? h("p", {}, j.description) : null];
-  if (j.status === "done") { card.append(...head, files(j), updates(j), h("p", { class: "muted" }, j.invoiced ? "Invoiced to the customer." : "")); return card; }
-  const tasks = j.tasks.length ? h("ul", { class: "plain" }, j.tasks.map((t) => h("li", {}, h("label", { class: "check" },
-    h("input", { type: "checkbox", checked: t.done, onchange: async (e) => { try { redraw((await call("PATCH", `/jobs/${j.id}`, { task_id: t.id, done: e.target.checked })).job); } catch (x) { alert(x.message); } } }), t.title)))) : null;
-  const start = h("button", { class: "btn alt", type: "button" }, j.status === "in_progress" ? "Mark as not started" : "Start work");
-  start.addEventListener("click", busy(start, async () => redraw((await call("PATCH", `/jobs/${j.id}`, { status: j.status === "in_progress" ? "booked" : "in_progress" })).job)));
-  const note = h("textarea", { id: `n${j.id}`, maxlength: "2000", placeholder: "What's been done, anything the customer should know" });
-  const post = h("button", { class: "btn alt", type: "button" }, "Post update");
-  post.addEventListener("click", busy(post, async () => redraw((await call("PATCH", `/jobs/${j.id}`, { note: note.value })).job)));
-  const file = h("input", { id: `f${j.id}`, type: "file", accept: "application/pdf,.pdf" });
-  const addr = h("input", { id: `a${j.id}`, autocomplete: "off", placeholder: (j.address || "").split(",")[0] });
-  const up = h("button", { class: "btn", type: "button" }, "Upload report and finish job");
-  up.addEventListener("click", busy(up, async () => {
-    const pdf = file.files[0];
-    if (!pdf) throw new Error("Choose the report PDF first");
-    if (pdf.size > 40e6) throw new Error("That file is over 40 MB");
-    if (!confirm(`Upload ${pdf.name} to ${j.address}? This finishes the job and invoices the customer.`)) return;
-    const r = await call("POST", `/jobs/${j.id}/report?filename=${encodeURIComponent(pdf.name)}&address=${encodeURIComponent(addr.value)}`, null, pdf);
-    redraw(r.job);
+  const where = [h("div", { class: "row" }, h("h2", {}, j.address || j.title), j.sent ? h("span", { class: "chip done" }, "Sent") : j.due_date ? h("span", { class: "chip" }, day(j.due_date)) : null),
+    h("p", {}, h("strong", {}, j.title)), j.description ? h("p", { class: "muted" }, j.description) : null];
+  if (j.sent || j.status === "done") {
+    card.append(...where, h("p", { class: "ok" }, `${j.photos.length} photo${j.photos.length === 1 ? "" : "s"} sent${j.sent_at ? ` on ${day(j.sent_at)}` : ""}. Thank you.`));
+    return card;
+  }
+  const list = h("ul", { class: "plain" });
+  const count = h("p", { class: "muted" });
+  const done = h("button", { class: "btn", type: "button" }, "Done: send photos");
+  const show = () => {
+    list.replaceChildren(...j.photos.map((p) => h("li", { class: "row" }, h("span", {}, p.filename, " ", h("span", { class: "muted" }, kb(p.size))),
+      h("button", { class: "linkish", type: "button", "aria-label": `Remove ${p.filename}`, onclick: async () => {
+        if (!confirm(`Remove ${p.filename}?`)) return;
+        try { j = (await call("DELETE", `/jobs/${j.id}/photos/${p.id}`)).job; show(); } catch (x) { alert(x.message); } } }, "Remove"))));
+    count.textContent = j.photos.length ? `${j.photos.length} photo${j.photos.length === 1 ? "" : "s"} added.` : "No photos added yet.";
+    done.disabled = !j.photos.length;
+  };
+  const pick = h("input", { id: `p${j.id}`, type: "file", accept: "image/*", multiple: true, class: "visually-hidden" });
+  const add = h("label", { for: pick.id, class: "btn alt" }, "Add photos");
+  const status = h("p", { class: "muted", role: "status" });
+  pick.addEventListener("change", async () => {
+    const files = [...pick.files]; pick.value = "";
+    const failed = [];
+    for (const [i, f] of files.entries()) {
+      status.textContent = `Uploading ${i + 1} of ${files.length}…`;
+      try {
+        if (f.size > 25e6) throw new Error("over 25 MB");
+        const r = await fetch(`${API}/jobs/${j.id}/photos?filename=${encodeURIComponent(f.name)}`, { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: f });
+        const body = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(body.error || `error ${r.status}`);
+        j.photos.push({ ...body, created_at: "" }); show();
+      } catch (x) { failed.push(`${f.name} (${x.message})`); }
+    }
+    status.textContent = failed.length ? `Couldn't upload: ${failed.join(", ")}. Try those again.` : files.length ? "All uploaded. Add more, or press Done when you've finished." : "";
+  });
+  done.addEventListener("click", busy(done, async () => {
+    if (!confirm(`Send ${j.photos.length} photo${j.photos.length === 1 ? "" : "s"} for ${j.address}? You can't add more after this.`)) return;
+    redraw((await call("POST", `/jobs/${j.id}/done`)).job);
   }));
-  card.append(...head, progress(j), tasks, start, h("label", { for: note.id }, "Progress update (the customer sees this)"), note, post,
-    h("hr", { class: "sep" }), h("h3", {}, "Finish: upload the report"),
-    h("label", { for: file.id }, "Report (PDF)"), file, h("label", { for: addr.id }, "Type the start of the address to confirm the property"), addr, up, files(j), updates(j));
+  show();
+  card.append(...where, h("p", {}, "Add the photos from your visit (you can pick lots at once), then press Done. We write the report."),
+    pick, add, status, count, list, done);
   return card;
 }
 

@@ -7,6 +7,7 @@ import { db, getJob, moveJob } from "./db.js";
 import { send, notify } from "./email.js";
 import * as acc from "./accounting.js";
 import { SECRET } from "./auth.js";
+import { writeZip } from "./zip.js";
 
 const cols = (t) => db.prepare(`PRAGMA table_info(${t})`).all().map((c) => c.name);
 if (!cols("jobs").includes("contractor_id")) db.exec("ALTER TABLE jobs ADD COLUMN contractor_id INTEGER");
@@ -57,6 +58,10 @@ CREATE INDEX IF NOT EXISTS idx_job_files ON job_files(job_id);
 // Contractors who sign themselves up wait for approval; those the admin adds (and everyone before this column) are approved.
 if (!cols("portal_accounts").includes("approved")) db.exec("ALTER TABLE portal_accounts ADD COLUMN approved INTEGER NOT NULL DEFAULT 1");
 if (!cols("portal_accounts").includes("trade")) db.exec("ALTER TABLE portal_accounts ADD COLUMN trade TEXT NOT NULL DEFAULT ''");
+
+// Contractors upload photos; we write the report. kind says which a file is ('report' for everything before photos existed).
+if (!cols("job_files").includes("kind")) db.exec("ALTER TABLE job_files ADD COLUMN kind TEXT NOT NULL DEFAULT 'report'");
+if (!cols("jobs").includes("photos_done_at")) db.exec("ALTER TABLE jobs ADD COLUMN photos_done_at TEXT NOT NULL DEFAULT ''");
 
 export const ROLES = ["customer", "contractor"];
 const SESSION_MS = 30 * 24 * 3600 * 1000, OTP_MS = 10 * 60_000, OTP_TRIES = 5;
@@ -186,22 +191,27 @@ export const logout = (token) => token && db.prepare("DELETE FROM portal_session
 
 /* ---------- what each side sees ---------- */
 const STAGES = { new: "Received", quoted: "Quoted", booked: "Booked", in_progress: "In progress", done: "Complete" };
-const filesOf = (jobId) => db.prepare("SELECT id, filename, size, created_at FROM job_files WHERE job_id = ? ORDER BY id DESC").all(jobId).map((r) => ({ ...r }));
+const filesOf = (jobId, kind) => db.prepare("SELECT id, kind, filename, size, created_at FROM job_files WHERE job_id = ? AND (? IS NULL OR kind = ?) ORDER BY id").all(jobId, kind ?? null, kind ?? null).map((r) => ({ ...r }));
 const updatesOf = (jobId) => db.prepare("SELECT id, author, text, created_at FROM job_updates WHERE job_id = ? ORDER BY id DESC LIMIT 100").all(jobId).map((r) => ({ ...r }));
 const invoiceView = (inv) => ({ id: inv.id, number: inv.number, state: inv.state, issue_date: inv.issue_date, due_date: inv.due_date, total_pence: inv.total_pence,
   balance_pence: inv.balance_pence, link: acc.invoiceUrl(inv, process.env.BASE_URL), lines: inv.lines.map((l) => l.description) });
 
-function jobView(j, { forContractor = false } = {}) {
+// Customers see progress and the finished report, never the contractor's raw photos.
+function customerJob(j) {
   const tasks = db.prepare("SELECT id, title, done FROM tasks WHERE job_id = ? ORDER BY id").all(j.id).map((t) => ({ ...t, done: !!t.done }));
   const c = j.contractor_id ? account(j.contractor_id) : null;
   return { id: j.id, title: j.title, address: j.address, description: j.description, status: j.status, stage: STAGES[j.status] || j.status, due_date: j.due_date,
-    updated_at: j.updated_at, tasks, updates: updatesOf(j.id), files: filesOf(j.id), price_pence: j.price_pence,
-    ...(forContractor ? { customer_name: j.customer_name, customer_phone: j.customer_phone, invoiced: !!jobInvoice(j.id) } : { contractor: c ? c.name : "" }) };
+    updated_at: j.updated_at, tasks, updates: updatesOf(j.id), files: filesOf(j.id, "report"), contractor: c ? c.name : "" };
+}
+// Contractors see where and when, and their own photos. No customer details, no price.
+function contractorJob(j) {
+  return { id: j.id, title: j.title, address: j.address, description: j.description, status: j.status, due_date: j.due_date,
+    photos: filesOf(j.id, "photo"), sent: !!j.photos_done_at, sent_at: j.photos_done_at };
 }
 const jobInvoice = (jobId) => db.prepare("SELECT id FROM invoices WHERE job_id = ? AND status != 'void' ORDER BY id DESC").get(jobId);
 
 export function customerHome(a) {
-  const jobs = db.prepare("SELECT * FROM jobs WHERE customer_email = ? COLLATE NOCASE ORDER BY (status = 'done'), updated_at DESC").all(a.email).map((j) => jobView(j));
+  const jobs = db.prepare("SELECT * FROM jobs WHERE customer_email = ? COLLATE NOCASE ORDER BY (status = 'done'), updated_at DESC").all(a.email).map(customerJob);
   const invoices = db.prepare("SELECT id FROM invoices WHERE customer_email = ? COLLATE NOCASE AND status != 'draft' ORDER BY id DESC").all(a.email).map((r) => invoiceView(acc.loadInvoice(r.id)));
   let bookings = [];
   try { bookings = db.prepare("SELECT id, status, address, postcode, frequency, first_date, visits, token FROM bookings WHERE email = ? COLLATE NOCASE AND status != 'pending' ORDER BY id DESC").all(a.email).map((r) => ({ ...r })); } catch { /* bookings table not created */ }
@@ -209,20 +219,21 @@ export function customerHome(a) {
 }
 export const contractorHome = (a) => !a.approved ? { me: { email: a.email, name: a.name }, pending: true, jobs: [] } : ({ me: { email: a.email, name: a.name },
   calendar: !!db.prepare("SELECT cal_hash FROM portal_accounts WHERE id = ?").get(a.id)?.cal_hash,
-  jobs: db.prepare("SELECT * FROM jobs WHERE contractor_id = ? ORDER BY (status = 'done'), due_date = '', due_date, id").all(a.id).map((j) => jobView(j, { forContractor: true })) });
+  jobs: db.prepare("SELECT * FROM jobs WHERE contractor_id = ? ORDER BY (photos_done_at != '' OR status = 'done'), due_date = '', due_date, id").all(a.id).map(contractorJob) });
 
-/** A file the signed-in person may download: their own job's (customer, by email) or an assigned job's (contractor). */
+/** A file the signed-in person may download: a customer gets their jobs' reports; a contractor their assigned jobs' photos; the admin anything. */
 export function fileFor(a, fileId) {
   const f = db.prepare("SELECT f.*, j.customer_email, j.contractor_id FROM job_files f JOIN jobs j ON j.id = f.job_id WHERE f.id = ?").get(fileId);
   if (!f) return null;
-  if (!a) return f; // admin
-  if (a.role === "customer" && f.customer_email.toLowerCase() === a.email.toLowerCase()) return f;
-  if (a.role === "contractor" && f.contractor_id === a.id) return f;
+  if (!a) return f;
+  if (a.role === "customer" && f.kind === "report" && f.customer_email.toLowerCase() === a.email.toLowerCase()) return f;
+  if (a.role === "contractor" && f.kind === "photo" && f.contractor_id === a.id) return f;
   return null;
 }
 export const jobFiles = filesOf;
+export const fileType = (name) => ({ pdf: "application/pdf", jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp", heic: "image/heic", heif: "image/heif" })[String(name).split(".").pop().toLowerCase()] || "application/octet-stream";
 
-/* ---------- contractor actions ---------- */
+/* ---------- contractor: photos, then Done ---------- */
 function assigned(a, jobId, fail) {
   if (!a.approved) fail("Your account is waiting for approval", 403);
   const j = db.prepare("SELECT * FROM jobs WHERE id = ? AND contractor_id = ?").get(jobId, a.id);
@@ -230,42 +241,62 @@ function assigned(a, jobId, fail) {
   return j;
 }
 const authorOf = (a) => a.name || a.email;
+const open = (j, fail) => { if (j.photos_done_at || j.status === "done") fail("You've already sent the photos for this job. Contact us if you need to add more."); };
+export const PHOTO_MAX = 25_000_000, PHOTOS_PER_JOB = 400;
 
-export function contractorUpdate(a, jobId, b, fail) {
-  const j = assigned(a, jobId, fail);
-  if (j.status === "done") fail("This job is finished");
-  if (b.status !== undefined) {
-    if (!["booked", "in_progress"].includes(b.status)) fail("Upload the report to finish the job");
-    if (b.status !== j.status) {
-      moveJob(j.id, b.status);
-      db.prepare("INSERT INTO job_updates (job_id, author, text) VALUES (?,?,?)").run(j.id, authorOf(a), b.status === "in_progress" ? "Work started." : "Back to booked.");
-      notify("job_moved", getJob(j.id), { from: j.status });
-    }
-  }
-  if (b.task_id !== undefined) {
-    const r = db.prepare("UPDATE tasks SET done = ? WHERE id = ? AND job_id = ?").run(b.done ? 1 : 0, Number(b.task_id), j.id);
-    if (!r.changes) fail("Task not found", 404);
-  }
-  if (b.note !== undefined) {
-    const text = one(b.note, 2000);
-    if (!text) fail("Write an update first");
-    db.prepare("INSERT INTO job_updates (job_id, author, text) VALUES (?,?,?)").run(j.id, authorOf(a), text);
-    db.prepare("UPDATE jobs SET updated_at = datetime('now') WHERE id = ?").run(j.id);
-  }
-  return jobView(db.prepare("SELECT * FROM jobs WHERE id = ?").get(j.id), { forContractor: true });
+/** What kind of picture the bytes are, by their first bytes (not the name), or null. */
+function imageExt(buf) {
+  if (buf.length < 12) return null;
+  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return "jpg";
+  if (buf.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return "png";
+  if (buf.subarray(0, 4).toString("latin1") === "RIFF" && buf.subarray(8, 12).toString("latin1") === "WEBP") return "webp";
+  if (buf.subarray(4, 8).toString("latin1") === "ftyp" && /^(heic|heix|hevc|heim|heis|mif1|msf1)$/.test(buf.subarray(8, 12).toString("latin1"))) return "heic";
+  return null;
+}
+export function uploadPhoto(a, jobId, buf, rawName, fail) {
+  const j = assigned(a, jobId, fail); open(j, fail);
+  const ext = imageExt(buf || Buffer.alloc(0));
+  if (!ext) fail("That isn't a photo. Upload JPEG, PNG, HEIC or WebP pictures.");
+  if (db.prepare("SELECT COUNT(*) n FROM job_files WHERE job_id = ? AND kind = 'photo'").get(j.id).n >= PHOTOS_PER_JOB) fail(`That's the most photos one job can take (${PHOTOS_PER_JOB})`);
+  const base = one(rawName, 120).replace(/\.[^.]*$/, "").replace(/[^\w .()-]/g, "_") || "photo";
+  const id = Number(db.prepare("INSERT INTO job_files (job_id, kind, filename, size, data, uploaded_by) VALUES (?,?,?,?,?,?)").run(j.id, "photo", `${base}.${ext}`, buf.length, buf, a.id).lastInsertRowid);
+  return { id, filename: `${base}.${ext}`, size: buf.length };
+}
+export function deletePhoto(a, jobId, fileId, fail) {
+  const j = assigned(a, jobId, fail); open(j, fail);
+  if (!db.prepare("DELETE FROM job_files WHERE id = ? AND job_id = ? AND kind = 'photo'").run(fileId, j.id).changes) fail("Photo not found", 404);
+  return contractorJob(j);
+}
+/** The contractor has finished: lock the photos, move the job on and tell the office to write the report. */
+export function finishPhotos(a, jobId, fail) {
+  const j = assigned(a, jobId, fail); open(j, fail);
+  const n = db.prepare("SELECT COUNT(*) n FROM job_files WHERE job_id = ? AND kind = 'photo'").get(j.id).n;
+  if (!n) fail("Add the photos first");
+  db.prepare("UPDATE jobs SET photos_done_at = datetime('now'), updated_at = datetime('now') WHERE id = ?").run(j.id);
+  if (j.status !== "in_progress") moveJob(j.id, "in_progress");
+  db.prepare("INSERT INTO job_updates (job_id, author, text) VALUES (?,?,?)").run(j.id, authorOf(a), "Visit done. We're writing up the report.");
+  notify("photos_in", getJob(j.id), { by: authorOf(a), count: n });
+  return contractorJob(db.prepare("SELECT * FROM jobs WHERE id = ?").get(j.id));
 }
 
-/** The contractor uploads the finished report: stored on the job, job marked done, invoice issued and the customer emailed. */
-export async function uploadReport(a, jobId, buf, rawName, confirmAddress, fail) {
-  const j = assigned(a, jobId, fail);
-  // The address typed back must match, so a report can't land on the wrong property by a slip of the finger.
-  const flat = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9]/g, "");
-  if (!j.address || !flat(confirmAddress) || !flat(j.address).startsWith(flat(confirmAddress)) || flat(confirmAddress).length < Math.min(6, flat(j.address).length))
-    fail("Type the start of the property address to confirm it's the right job");
+/* ---------- admin ---------- */
+export const adminJobExtras = (jobId) => ({ files: filesOf(jobId), updates: updatesOf(jobId), photos_done_at: db.prepare("SELECT photos_done_at FROM jobs WHERE id = ?").get(jobId)?.photos_done_at || "" });
+/** Every photo of a job as one zip, numbered in the order they were taken (uploaded). */
+export function photosZip(jobId) {
+  const rows = db.prepare("SELECT filename, data FROM job_files WHERE job_id = ? AND kind = 'photo' ORDER BY id").all(jobId);
+  if (!rows.length) return null;
+  return writeZip(rows.map((r, i) => [`${String(i + 1).padStart(3, "0")}-${r.filename}`, Buffer.from(r.data)]));
+}
+
+/** We upload the finished report: stored on the job (the customer sees it), job marked done, invoice issued, customer emailed. */
+export async function sendReport(jobId, buf, rawName, fail) {
+  const j = db.prepare("SELECT * FROM jobs WHERE id = ?").get(jobId);
+  if (!j) fail("Job not found", 404);
   if (!buf?.length || buf.subarray(0, 5).toString("latin1") !== "%PDF-") fail("Upload the report as a PDF");
   const filename = (one(rawName, 150).replace(/[^\w .()-]/g, "_") || "report").replace(/(\.pdf)?$/i, ".pdf");
-  const fileId = Number(db.prepare("INSERT INTO job_files (job_id, filename, size, data, uploaded_by) VALUES (?,?,?,?,?)").run(j.id, filename, buf.length, buf, a.id).lastInsertRowid);
-  db.prepare("INSERT INTO job_updates (job_id, author, text) VALUES (?,?,?)").run(j.id, authorOf(a), `Report uploaded: ${filename}`);
+  const fileId = Number(db.prepare("INSERT INTO job_files (job_id, kind, filename, size, data) VALUES (?,?,?,?,?)").run(j.id, "report", filename, buf.length, buf).lastInsertRowid);
+  const s = acc.getSettings();
+  db.prepare("INSERT INTO job_updates (job_id, author, text) VALUES (?,?,?)").run(j.id, s.business_name || "Office", "Your report is ready.");
   if (j.status !== "done") moveJob(j.id, "done");
 
   let invoice = null, problem = "";
@@ -280,22 +311,16 @@ export async function uploadReport(a, jobId, buf, rawName, confirmAddress, fail)
       invoice = acc.issueInvoice(draft.id, fail);
     } catch (e) { problem = e.message; }
   }
+  let emailed = null;
   if (j.customer_email) {
-    const s = acc.getSettings(), link = portalUrl("customer");
-    const lines = [`Your job "${j.title}" at ${j.address} is complete and the report is ready.`,
-      ...(invoice && invoice.status === "issued" ? [`Invoice ${invoice.number} for ${acc.gbp(invoice.total_pence)} is due on ${invoice.due_date}. You can pay it by card in your portal.`] : [])];
-    await send({ jobId: j.id, kind: "job_complete", to: j.customer_email, subject: `Report ready: ${j.title}`, replyTo: s.business_email || undefined,
-      text: `Hello ${j.customer_name || ""},\n\n${lines.join("\n\n")}\n\nSign in with this email address: ${link}\n\nThank you,\n${s.business_name}`,
+    const link = portalUrl("customer");
+    const lines = [`Your report for ${j.address} is ready.`,
+      ...(invoice && invoice.status === "issued" ? [`Invoice ${invoice.number} for ${acc.gbp(invoice.total_pence)} is due on ${invoice.due_date}. You can pay it by card in your account.`] : [])];
+    emailed = await send({ jobId: j.id, kind: "job_complete", to: j.customer_email, subject: `Your report is ready: ${j.title}`, replyTo: s.business_email || undefined,
+      text: `Hello ${j.customer_name || ""},\n\n${lines.join("\n\n")}\n\nSign in with this email address to download it: ${link}\n\nThank you,\n${s.business_name}`,
       html: `<div style="font-family:system-ui,Arial,sans-serif;max-width:560px;margin:auto;color:#1b2421"><p>Hello ${esc(j.customer_name)},</p>${lines.map((l) => `<p>${esc(l)}</p>`).join("")}
-<p><a href="${esc(link)}" style="background:#173f35;color:#fff;padding:10px 16px;border-radius:6px;text-decoration:none;display:inline-block">Open your portal</a></p><p style="font-size:13px">Sign in with this email address.</p><p>Thank you,<br>${esc(s.business_name)}</p></div>` });
+<p><a href="${esc(link)}" style="background:#173f35;color:#fff;padding:10px 16px;border-radius:6px;text-decoration:none;display:inline-block">Download your report</a></p><p style="font-size:13px">Sign in with this email address.</p><p>Thank you,<br>${esc(s.business_name)}</p></div>` });
   }
-  if (problem) console.error(`job ${j.id}: report uploaded but no invoice was raised: ${problem}`);
-  notify("report_uploaded", getJob(j.id), { by: authorOf(a), invoice: invoice ? `${invoice.number} ${acc.gbp(invoice.total_pence)}` : "",
-    problem: problem ? `No invoice was raised because ${problem}. Raise it in Accounting.` : "" });
-  return { ok: true, file_id: fileId, invoiced: !!invoice, job: jobView(db.prepare("SELECT * FROM jobs WHERE id = ?").get(j.id), { forContractor: true }) };
-}
-
-/* ---------- admin ---------- */
-export function adminJobExtras(jobId) {
-  return { files: filesOf(jobId), updates: updatesOf(jobId) };
+  return { ok: true, file_id: fileId, invoice: invoice ? { number: invoice.number, total_pence: invoice.total_pence } : null, problem,
+    emailed: emailed ? emailed.status : "no customer email" };
 }

@@ -48,7 +48,8 @@ function Card({ job, dragging, onOpen, onDragStart, onDragEnd }: { job: Job; dra
         {job.due_date && <span className={`chip ${job.status !== "done" && job.due_date < today() ? "late" : ""}`}>Due {fmtDay(job.due_date)}</span>}
         {job.tasks.length > 0 && <span className={`chip ${done === job.tasks.length ? "ok" : ""}`}>✓ {done}/{job.tasks.length}</span>}
         {job.contractor_name && <span className="chip" title="Contractor">👷 {job.contractor_name}</span>}
-        {!!job.report_files && <span className="chip ok">Report in</span>}
+        {!!job.report_files && <span className="chip ok">Report sent</span>}
+        {!job.report_files && job.photos_done && <span className="chip late" title="The contractor sent the photos: write and send the report">📷 {job.photos} photos: report needed</span>}
         {job.status !== "done" && !job.due_date && job.contractor_name && <span className="chip late" title="Jobs without a date don't appear in calendars">No date</span>}
       </div>
     </button>
@@ -160,6 +161,44 @@ export default function JobsPage() {
 
 const BLANK: Omit<Job, "id" | "tasks"> = { title: "", customer_name: "", customer_phone: "", customer_email: "", address: "", description: "", due_date: "", priority: "normal", status: "new", contractor_id: null, price_pence: 0 };
 const toPence = (s: string) => { const n = Math.round(Number(String(s).replace(/[£,\s]/g, "")) * 100); return Number.isFinite(n) && n >= 0 ? n : NaN; };
+
+function ReportSection({ job, extras, reloadExtras, reload }: { job: Job; extras: PortalExtras | null; reloadExtras: () => Promise<void>; reload: () => Promise<void> }) {
+  const { toast, guard } = useToast();
+  const [busy, setBusy] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
+  if (!extras) return null;
+  const photos = extras.files.filter((f) => f.kind === "photo"), reports = extras.files.filter((f) => f.kind === "report");
+  const send = guard(async () => {
+    const f = fileRef.current?.files?.[0];
+    if (!f) return toast("Choose the report PDF first", true);
+    if (!window.confirm(`Send ${f.name} to ${job.customer_email || "the customer"}? This finishes the job${job.price_pence ? " and issues the invoice" : ""}.`)) return;
+    setBusy(true);
+    try {
+      const r = await fetch(`${BASE}/api/jobs/${job.id}/report?filename=${encodeURIComponent(f.name)}`, { method: "POST", headers: { "Content-Type": "application/pdf" }, body: f });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.error || `Error ${r.status}`);
+      toast([d.emailed === "sent" ? "Report sent to the customer" : `Report saved; email ${d.emailed}`, d.invoice ? `invoice ${d.invoice.number} issued` : d.problem ? `no invoice: ${d.problem}` : ""].filter(Boolean).join(", "), d.emailed !== "sent" || !!d.problem);
+      if (fileRef.current) fileRef.current.value = "";
+      await reloadExtras(); await reload();
+    } finally { setBusy(false); }
+  });
+  return (
+    <div className="sec">
+      <h3>Photos and report</h3>
+      {photos.length ? (
+        <p><a className="btn" href={`${BASE}/api/jobs/${job.id}/photos.zip`}>Download all {photos.length} photos (zip)</a>
+          <small> {extras.photos_done_at ? `Sent by the contractor ${extras.photos_done_at}` : "The contractor is still adding photos"}</small></p>
+      ) : <p className="sub">{job.contractor_id ? "No photos from the contractor yet." : "Assign a contractor above. They upload the photos from the contractor portal."}</p>}
+      {reports.map((x) => <p key={x.id}><a className="btn" href={`${BASE}/api/files/${x.id}`}>{x.filename}</a><small> sent {x.created_at}</small></p>)}
+      <label htmlFor="rep-file">{reports.length ? "Send another report (PDF)" : "Send the report to the customer (PDF)"}</label>
+      <div className="add">
+        <input id="rep-file" ref={fileRef} type="file" accept="application/pdf,.pdf" />
+        <button type="button" className="btn primary" disabled={busy} onClick={send}>{busy ? "Sending…" : "Send report"}</button>
+      </div>
+      <p className="sub">The customer gets an email and downloads it from their account{job.price_pence ? `; the invoice for £${(job.price_pence / 100).toFixed(2)} is issued with it.` : ". Set a price above to invoice with it."}</p>
+    </div>
+  );
+}
 
 type CalLinks = { url: string; google: string; apple: string; outlook: string };
 function CalendarDialog({ onClose }: { onClose: () => void }) {
@@ -352,13 +391,7 @@ function JobDialog({ board, crew, jobId, reload, onClose }: { board: Board; crew
                 </div>
               )}
 
-              {extras && (extras.files.length > 0 || extras.updates.length > 0) && (
-                <div className="sec">
-                  <h3>From the contractor (the customer sees this too)</h3>
-                  {extras.files.map((x) => <p key={x.id}><a className="btn" href={`${BASE}/api/files/${x.id}`}>{x.filename}</a><small> {x.created_at}</small></p>)}
-                  <ul className="log">{extras.updates.map((u) => <li key={u.id}>{`${u.created_at} · ${u.author}: ${u.text}`}</li>)}</ul>
-                </div>
-              )}
+              <ReportSection job={job} extras={extras} reloadExtras={async () => setExtras(await api<PortalExtras>("GET", `/api/jobs/${job.id}/portal`))} reload={reload} />
 
               <div className="sec">
                 <h3>Email</h3>
