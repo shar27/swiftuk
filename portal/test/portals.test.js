@@ -142,6 +142,11 @@ test("each portal host serves only its own page and API", async () => {
   assert.equal((await get("customer.test", "/api/board")).status, 404);
   assert.equal((await get("customer.test", "/api/p/contractor/home")).status, 404);
   assert.match(await (await get("contractor.test", "/")).text(), /data-role="contractor"/);
+  // Through the Cloudflare Worker: the host arrives in X-Portal-Host.
+  const viaWorker = await new Promise((ok) => http.get(base + "/api/board", { headers: { "X-Portal-Host": "contractor.test" } }, (r) => { r.resume(); ok(r.statusCode); }));
+  assert.equal(viaWorker, 404, "the admin API isn't reachable through the contractor address");
+  const old = await real(base + "/contractor", { redirect: "manual" });
+  assert.equal(old.status, 301); assert.equal(old.headers.get("location"), "https://contractor.test/");
 });
 
 test("a contractor signs up, waits for approval, and only then can be given work", async () => {

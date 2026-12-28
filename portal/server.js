@@ -389,7 +389,7 @@ route("POST", "/api/p/contractor/signup", async (req, res, _m, b) => {
   json(res, 200, await portals.signUpContractor(b, fail));
 }, { open: true, limit: 2_000 });
 // Google sign-in. Google sends the person back to /callback with a code; the state cookie proves the round trip started here.
-const googleBack = (req, role) => `${portalHost(req) ? `https://${req.headers.host}` : baseUrl()}/api/p/${role}/google/callback`;
+const googleBack = (req, role) => `${portalHost(req) ? `https://${hostOf(req)}` : baseUrl()}/api/p/${role}/google/callback`;
 const portalHome = (req, role) => (portalHost(req) ? "/" : `${BASE}/${role}`);
 const redirect = (res, to, cookies = []) => { res.writeHead(302, { Location: to, "Cache-Control": "no-store", "Set-Cookie": cookies }); res.end(); };
 route("GET", `/api/p/${R}/google`, (req, res, m) => {
@@ -438,7 +438,10 @@ const APP_PAGES = new Set(["/", "/index.html", "/login", "/inspections", "/leads
 const PUBLIC_FILES = { "/invoice.css": "invoice.css", "/invoice.js": "invoice.js", "/invoice-pay.js": "invoice-pay.js", "/portal.css": "portal.css", "/portal.js": "portal.js" };
 // The customer and contractor portals: one page each, at /customer and /contractor, or at the root of their own host
 // (CUSTOMER_HOST=customer.example.co.uk, CONTRACTOR_HOST=contractor.example.co.uk, both pointed at this server).
-const portalHost = (req) => { const h = String(req.headers.host || "").toLowerCase().replace(/:\d+$/, ""); return h && h === (process.env.CUSTOMER_HOST || "").toLowerCase() ? "customer" : h && h === (process.env.CONTRACTOR_HOST || "").toLowerCase() ? "contractor" : null; };
+// A portal host can also reach us through a Cloudflare Worker (see contractor-proxy/), which names it in X-Portal-Host.
+// Sending that header by hand only ever narrows what this server shows (a portal page instead of the admin), so it needs no secret.
+const hostOf = (req) => String(req.headers["x-portal-host"] || req.headers.host || "").toLowerCase().replace(/:\d+$/, "");
+const portalHost = (req) => { const h = hostOf(req); return h && h === (process.env.CUSTOMER_HOST || "").toLowerCase() ? "customer" : h && h === (process.env.CONTRACTOR_HOST || "").toLowerCase() ? "contractor" : null; };
 function portalPage(res, role, base) {
   const s = acc.getSettings(), name = s.business_name || "Your account", title = role === "customer" ? `${name} customer portal` : `${name} contractor portal`;
   const card = role === "customer" && bookings.enabled() ? square.publicConfig() : null;
@@ -513,7 +516,12 @@ export const server = http.createServer(async (req, res) => {
         : `<h1>Stop future visits?</h1><p>This ends your repeat inspections.</p><form method="post"><button style="font-size:16px;padding:10px 18px">Stop future visits</button></form>`}</body>`);
     }
     if (req.method !== "GET") throw new HttpError(404, "Not found");
-    if (pathname === "/customer" || pathname === "/contractor") return portalPage(res, pathname.slice(1), BASE);
+    if (pathname === "/customer" || pathname === "/contractor") {
+      // Once a portal has its own address, send people there (customers only with CUSTOMER_REDIRECT=1, once that address works), so contractors and customers never use the admin's address.
+      const own = pathname === "/customer" ? (process.env.CUSTOMER_REDIRECT === "1" && process.env.CUSTOMER_HOST) : process.env.CONTRACTOR_HOST;
+      if (own) { res.writeHead(301, { Location: `https://${own}/` }); return res.end(); }
+      return portalPage(res, pathname.slice(1), BASE);
+    }
     const pub = PUBLIC_FILES[pathname];
     if (pub) {
       res.writeHead(200, { "Content-Type": TYPES[path.extname(pub)], "Cache-Control": "no-cache" });
