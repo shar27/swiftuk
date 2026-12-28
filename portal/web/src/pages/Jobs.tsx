@@ -3,7 +3,7 @@ import { Dialog, useConfirm } from "../components/Dialog";
 import { Icon, Shell } from "../components/Shell";
 import { api, apiResult, BASE, fmtDay } from "../lib";
 import { useToast } from "../toast";
-import type { Board, EmailLogRow, Job } from "../types";
+import type { Board, Contractor, EmailLogRow, Job, PortalExtras } from "../types";
 
 const LABELS: Record<string, string> = { new: "New enquiry", quoted: "Quoted", booked: "Booked", in_progress: "In progress", done: "Done" };
 const today = () => new Date().toISOString().slice(0, 10);
@@ -59,6 +59,10 @@ export default function JobsPage() {
   const [open, setOpen] = useState<number | "new" | null>(null);
   const [dragId, setDragId] = useState<number | null>(null);
   const [over, setOver] = useState<string | null>(null);
+  const [people, setPeople] = useState(false);
+  const [crew, setCrew] = useState<Contractor[]>([]);
+  const loadCrew = useCallback(async () => setCrew((await api<{ contractors: Contractor[] }>("GET", "/api/portal/contractors")).contractors), []);
+  useEffect(() => { loadCrew().catch(() => {}); }, [loadCrew]);
 
   const load = useCallback(async () => setBoard(await api<Board>("GET", "/api/board")), []);
   useEffect(() => { load().catch((e) => toast(e.message, true)); }, [load, toast]);
@@ -87,6 +91,7 @@ export default function JobsPage() {
             <Icon name="search" />
             <input type="search" placeholder="Search jobs…" aria-label="Search jobs" value={filter} onChange={(e) => setFilter(e.target.value)} />
           </label>
+          <button className="btn" onClick={() => setPeople(true)}>Contractors</button>
           <button className="btn primary" onClick={() => setOpen("new")}><Icon name="plus" />New job</button>
         </>
       }
@@ -132,19 +137,61 @@ export default function JobsPage() {
           })}
         </div>
       </main>
-      {open !== null && <JobDialog board={board} jobId={open === "new" ? null : open} reload={load} onClose={() => setOpen(null)} />}
+      {open !== null && <JobDialog board={board} crew={crew} jobId={open === "new" ? null : open} reload={load} onClose={() => setOpen(null)} />}
+      {people && <ContractorsDialog crew={crew} reload={loadCrew} onClose={() => setPeople(false)} />}
     </Shell>
   );
 }
 
-const BLANK: Omit<Job, "id" | "tasks"> = { title: "", customer_name: "", customer_phone: "", customer_email: "", address: "", description: "", due_date: "", priority: "normal", status: "new" };
+const BLANK: Omit<Job, "id" | "tasks"> = { title: "", customer_name: "", customer_phone: "", customer_email: "", address: "", description: "", due_date: "", priority: "normal", status: "new", contractor_id: null, price_pence: 0 };
+const toPence = (s: string) => { const n = Math.round(Number(String(s).replace(/[£,\s]/g, "")) * 100); return Number.isFinite(n) && n >= 0 ? n : NaN; };
 
-function JobDialog({ board, jobId, reload, onClose }: { board: Board; jobId: number | null; reload: () => Promise<void>; onClose: () => void }) {
+function ContractorsDialog({ crew, reload, onClose }: { crew: Contractor[]; reload: () => Promise<void>; onClose: () => void }) {
+  const { toast, guard } = useToast();
+  const confirm = useConfirm();
+  const [f, setF] = useState({ name: "", email: "", phone: "" });
+  const [urls, setUrls] = useState<{ customer: string; contractor: string } | null>(null);
+  useEffect(() => { api("GET", "/api/portal/contractors").then((r) => setUrls(r.urls)).catch(() => {}); }, []);
+  const add = guard(async (e?: FormEvent) => {
+    e?.preventDefault();
+    await api("POST", "/api/portal/contractors", f);
+    setF({ name: "", email: "", phone: "" }); await reload(); toast("Contractor added. They sign in with that email.");
+  });
+  return (
+    <Dialog label="Contractors" onClose={onClose}>
+      <form className="dlg" onSubmit={add}>
+        <header><h2>Contractors</h2><button type="button" className="btn" onClick={onClose}>Close</button></header>
+        <div className="body">
+          {urls && <p className="sub">Contractors sign in at {urls.contractor}. Customers sign in at {urls.customer} with the email on their job.</p>}
+          <div className="sec">
+            {crew.length ? crew.map((c) => (
+              <div key={c.id} className="task"><span>{c.name} · {c.email}{c.phone ? ` · ${c.phone}` : ""}</span><small>{c.open_jobs} open</small>
+                <button type="button" title="Remove" aria-label={"Remove " + c.name} onClick={guard(async () => {
+                  if (!(await confirm({ title: `Remove ${c.name}?`, message: "They can no longer sign in, and their jobs become unassigned.", action: "Remove" }))) return;
+                  await api("DELETE", `/api/portal/contractors/${c.id}`); await reload();
+                })}>×</button></div>
+            )) : <div className="empty"><b>No contractors yet</b>Add one below.</div>}
+          </div>
+          <div className="grid">
+            <div><label htmlFor="c-name">Name *</label><input id="c-name" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} required maxLength={100} /></div>
+            <div><label htmlFor="c-email">Email *</label><input id="c-email" type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} required maxLength={200} /></div>
+            <div><label htmlFor="c-phone">Phone</label><input id="c-phone" type="tel" value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} maxLength={40} /></div>
+          </div>
+        </div>
+        <footer><span /><button className="btn primary" type="submit">Add contractor</button></footer>
+      </form>
+    </Dialog>
+  );
+}
+
+function JobDialog({ board, crew, jobId, reload, onClose }: { board: Board; crew: Contractor[]; jobId: number | null; reload: () => Promise<void>; onClose: () => void }) {
   const { toast, guard } = useToast();
   const confirm = useConfirm();
   const isNew = jobId == null;
   const job = isNew ? undefined : board.jobs.find((j) => j.id === jobId);
-  const [f, setF] = useState(() => ({ ...BLANK, ...(job ?? {}), due_date: job?.due_date ?? "" }));
+  const [f, setF] = useState(() => ({ ...BLANK, ...(job ?? {}), due_date: job?.due_date ?? "", contractor: job?.contractor_id ? String(job.contractor_id) : "", price: job?.price_pence ? (job.price_pence / 100).toFixed(2) : "" }));
+  const [extras, setExtras] = useState<PortalExtras | null>(null);
+  useEffect(() => { if (jobId != null) api<PortalExtras>("GET", `/api/jobs/${jobId}/portal`).then(setExtras).catch(() => {}); }, [jobId]);
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF((p) => ({ ...p, [k]: e.target.value }));
   const titleRef = useRef<HTMLInputElement>(null);
   useEffect(() => titleRef.current?.focus(), []);
@@ -164,7 +211,10 @@ function JobDialog({ board, jobId, reload, onClose }: { board: Board; jobId: num
 
   const save = guard(async (e?: FormEvent) => {
     e?.preventDefault();
-    const body = { title: f.title, customer_name: f.customer_name, customer_phone: f.customer_phone, customer_email: f.customer_email, address: f.address, description: f.description, due_date: f.due_date, priority: f.priority };
+    const price_pence = f.price.trim() ? toPence(f.price) : 0;
+    if (Number.isNaN(price_pence)) return toast("Enter the price in pounds, e.g. 140 or 140.00", true);
+    const body = { title: f.title, customer_name: f.customer_name, customer_phone: f.customer_phone, customer_email: f.customer_email, address: f.address, description: f.description, due_date: f.due_date, priority: f.priority,
+      contractor_id: f.contractor ? Number(f.contractor) : null, price_pence };
     if (isNew) {
       const j = await api<{ id: number }>("POST", "/api/jobs", body);
       toast("Job created");
@@ -219,6 +269,9 @@ function JobDialog({ board, jobId, reload, onClose }: { board: Board; jobId: num
             <div><label htmlFor="f-priority">Priority</label>
               <select id="f-priority" value={f.priority} onChange={set("priority")}>{[["low", "Low"], ["normal", "Normal"], ["high", "High"], ["urgent", "Urgent"]].map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select></div>
             <div><label htmlFor="f-due_date">Due date</label><input id="f-due_date" type="date" value={f.due_date ?? ""} onChange={set("due_date")} /></div>
+            <div><label htmlFor="f-contractor">Contractor</label>
+              <select id="f-contractor" value={f.contractor} onChange={set("contractor")}><option value="">Not assigned</option>{crew.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></div>
+            <div><label htmlFor="f-price">Price to invoice (£)</label><input id="f-price" inputMode="decimal" value={f.price} onChange={set("price")} placeholder="Invoiced when the report is uploaded" maxLength={12} /></div>
             <div className="full"><label htmlFor="f-description">Notes</label><textarea id="f-description" value={f.description} onChange={set("description")} maxLength={4000} rows={4} /></div>
           </div>
 
@@ -249,6 +302,14 @@ function JobDialog({ board, jobId, reload, onClose }: { board: Board; jobId: num
                   {job.reports.map((r) => (
                     <p key={r.id}><a className="btn" href={`${BASE}/api/inspections/${r.id}/download`} download={r.filename}>Download report {r.iteration}</a><small> dated {r.date_text}</small></p>
                   ))}
+                </div>
+              )}
+
+              {extras && (extras.files.length > 0 || extras.updates.length > 0) && (
+                <div className="sec">
+                  <h3>From the contractor (the customer sees this too)</h3>
+                  {extras.files.map((x) => <p key={x.id}><a className="btn" href={`${BASE}/api/files/${x.id}`}>{x.filename}</a><small> {x.created_at}</small></p>)}
+                  <ul className="log">{extras.updates.map((u) => <li key={u.id}>{`${u.created_at} · ${u.author}: ${u.text}`}</li>)}</ul>
                 </div>
               )}
 

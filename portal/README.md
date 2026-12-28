@@ -24,6 +24,12 @@ Two steps: **username + password**, then a **6-digit code emailed** to the accou
 - With no `RESEND_API_KEY`, codes are printed in the server console instead of emailed (dev only).
 - Sign-in codes use Resend too, so see the sender note below: with `onboarding@resend.dev`, only your own Resend account's email receives them.
 
+## Customer and contractor portals
+Two more sign-ins sit beside the admin, at `/customer` and `/contractor`. To give them their own addresses, point `customer.<domain>` and `contractor.<domain>` at this server and set `CUSTOMER_HOST` and `CONTRACTOR_HOST` to those names. On those hosts only the portal page and its own API answer; the admin doesn't.
+- **Signing in:** an email address, then a 6-digit emailed code. There are no passwords. Sessions last 30 days.
+- **Customers** can sign in with any email. They see only the jobs, invoices and bookings that carry that email: job progress, contractor updates, report PDFs, invoices (paid by card on the invoice page) and a "Book a visit" form (the same paid booking as the website).
+- **Contractors** are added by you (Jobs → Contractors). On a job, choose the contractor and set the **price to invoice**. The contractor sees their jobs, starts work, ticks tasks and posts updates (the customer sees these). They then upload the report PDF, typing the start of the address to confirm it's the right property. That marks the job Done, issues an invoice for the price, emails the customer and alerts you. If there's no price or customer email, the report is still saved and the alert tells you to raise the invoice yourself.
+
 ## Email
 - **Alerts to you** (`NOTIFY_TO`): job created, job moved, task added, task completed. Choose which with `NOTIFY_EVENTS`.
 - **Updates to customers**: open a job, write a message, press "Email customer" (needs a customer email on the job).

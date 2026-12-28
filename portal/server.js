@@ -15,6 +15,7 @@ import * as chat from "./chat.js";
 import * as outreach from "./outreach.js";
 import * as bookings from "./bookings.js";
 import * as square from "./square.js";
+import * as portals from "./portals.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const COOKIE = "jb_session";
@@ -81,6 +82,11 @@ const jobFields = (b, partial = false) => {
   if (has("address")) out.address = str(b.address, 300, { name: "Address" });
   if (has("description")) out.description = str(b.description, 4000, { name: "Description" });
   if (has("due_date")) out.due_date = dateStr(b.due_date, "Due date");
+  if (has("contractor_id")) {
+    if (b.contractor_id == null || b.contractor_id === "") out.contractor_id = null;
+    else { const c = portals.account(Number(b.contractor_id)); if (!c || c.role !== "contractor") throw new HttpError(400, "Choose a contractor from the list"); out.contractor_id = c.id; }
+  }
+  if (has("price_pence")) { const p = Number(b.price_pence || 0); if (!Number.isInteger(p) || p < 0 || p > 100_000_000) throw new HttpError(400, "Price must be a whole number of pence"); out.price_pence = p; }
   if (has("priority")) { const p = str(b.priority || "normal", 10); if (!PRIORITIES.includes(p)) throw new HttpError(400, "Bad priority"); out.priority = p; }
   return out;
 };
@@ -350,12 +356,74 @@ route("GET", "/api/inspections/(\\d+)/download", (req, res, m) => {
   res.end(f.data);
 });
 
+/* ---------- customer and contractor portals ---------- */
+// Admin side: contractor accounts, and what contractors have posted on a job.
+route("GET", "/api/portal/contractors", (req, res) => json(res, 200, { contractors: portals.contractors(), urls: { customer: portals.portalUrl("customer"), contractor: portals.portalUrl("contractor") } }));
+route("POST", "/api/portal/contractors", (req, res, _m, b) => json(res, 201, { contractor: portals.addContractor(b, fail) }));
+route("DELETE", "/api/portal/contractors/(\\d+)", (req, res, m) => { if (!portals.removeContractor(idOf(m))) fail("Contractor not found", 404); json(res, 200, { ok: true }); });
+route("GET", "/api/jobs/(\\d+)/portal", (req, res, m) => { need(idOf(m)); json(res, 200, portals.adminJobExtras(idOf(m))); });
+route("GET", "/api/files/(\\d+)", (req, res, m) => sendFile(res, portals.fileFor(null, idOf(m))));
+
+const PCOOKIE = (role) => `jb_${role}`;
+// Lax, not Strict, so the link in the "report ready" email opens the portal signed in. Writes still need JSON or a PDF body, which a cross-site form can't send.
+const pcookie = (role, val, maxAge) => `${PCOOKIE(role)}=${val}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${maxAge}${process.env.COOKIE_SECURE === "1" ? "; Secure" : ""}`;
+const ptoken = (req, role) => { const m = (req.headers.cookie || "").split(/;\s*/).find((c) => c.startsWith(PCOOKIE(role) + "=")); return m ? m.slice(PCOOKIE(role).length + 1) : ""; };
+const pme = (req, role) => { const a = portals.sessionAccount(ptoken(req, role), role); if (!a) fail("Please sign in", 401); return a; };
+function sendFile(res, f) {
+  if (!f) fail("File not found", 404);
+  res.writeHead(200, { "Content-Type": "application/pdf", "Content-Disposition": `attachment; filename="${f.filename.replace(/[^\w .()-]/g, "_")}"`, "Content-Length": f.size, "Cache-Control": "private, no-store" });
+  res.end(f.data);
+}
+const R = "(customer|contractor)";
+route("POST", `/api/p/${R}/login`, async (req, res, m, b) => {
+  const ip = clientIp(req), email = String(b.email || "").trim().toLowerCase().slice(0, 200);
+  if (locked("ip:" + ip) || locked("pe:" + email)) fail("Too many attempts. Try again in 15 minutes.", 429);
+  addFail("pe:" + email); // every code request counts, so nobody can flood an inbox
+  json(res, 200, await portals.startLogin(m[1], email, fail));
+}, { open: true, limit: 2_000 });
+route("POST", `/api/p/${R}/verify`, (req, res, m, b) => {
+  const ip = clientIp(req);
+  if (locked("ip:" + ip)) fail("Too many attempts. Try again in 15 minutes.", 429);
+  let token; try { token = portals.verifyLogin(m[1], b.challenge, b.code, fail); } catch (e) { addFail("ip:" + ip); throw e; }
+  json(res, 200, { ok: true }, { "Set-Cookie": pcookie(m[1], token, 30 * 86400) });
+}, { open: true, limit: 2_000 });
+route("POST", `/api/p/${R}/logout`, (req, res, m) => { portals.logout(ptoken(req, m[1])); json(res, 200, { ok: true }, { "Set-Cookie": pcookie(m[1], "", 0) }); }, { open: true });
+route("GET", `/api/p/${R}/home`, (req, res, m) => {
+  const a = pme(req, m[1]);
+  if (m[1] === "contractor") return json(res, 200, portals.contractorHome(a));
+  json(res, 200, { ...portals.customerHome(a), booking: bookings.enabled() ? { pricePence: bookings.PRICE_PENCE, noticeDays: bookings.NOTICE_DAYS, frequencies: bookings.FREQUENCIES, keyMethods: bookings.KEY_METHODS, square: square.publicConfig() } : null });
+}, { open: true });
+route("GET", `/api/p/${R}/files/(\\d+)`, (req, res, m) => sendFile(res, portals.fileFor(pme(req, m[1]), Number(m[2]))), { open: true });
+// A signed-in customer books and pays for a visit. The booking always carries the email they signed in with, so it shows in their portal.
+route("POST", "/api/p/customer/book", async (req, res, _m, b) => {
+  const a = pme(req, "customer");
+  limitCard(clientIp(req));
+  json(res, 200, await bookings.create({ ...b, email: a.email, site: "customer-portal" }, fail));
+}, { open: true, limit: 12_000 });
+route("PATCH", "/api/p/contractor/jobs/(\\d+)", (req, res, m, b) => json(res, 200, { job: portals.contractorUpdate(pme(req, "contractor"), idOf(m), b, fail) }), { open: true, limit: 10_000 });
+route("POST", "/api/p/contractor/jobs/(\\d+)/report", async (req, res, m, buf) => {
+  const a = pme(req, "contractor");
+  json(res, 200, await portals.uploadReport(a, idOf(m), buf, q(req.url, "filename"), q(req.url, "address"), fail));
+}, { open: true, raw: true, limit: 40_000_000 });
+
 /* ---------- static ---------- */
 // The admin front end is a React app built by `npm run build` into web/dist: one HTML shell for every page, plus hashed files under /assets.
 const DIST = process.env.WEB_DIST || path.join(here, "web", "dist");
 const APP_PAGES = new Set(["/", "/index.html", "/login", "/inspections", "/leads", "/accounting"]);
 // Served to the public invoice page (rendered by accounting.js), so they stay as plain files.
-const PUBLIC_FILES = { "/invoice.css": "invoice.css", "/invoice.js": "invoice.js", "/invoice-pay.js": "invoice-pay.js" };
+const PUBLIC_FILES = { "/invoice.css": "invoice.css", "/invoice.js": "invoice.js", "/invoice-pay.js": "invoice-pay.js", "/portal.css": "portal.css", "/portal.js": "portal.js" };
+// The customer and contractor portals: one page each, at /customer and /contractor, or at the root of their own host
+// (CUSTOMER_HOST=customer.example.co.uk, CONTRACTOR_HOST=contractor.example.co.uk, both pointed at this server).
+const portalHost = (req) => { const h = String(req.headers.host || "").toLowerCase().replace(/:\d+$/, ""); return h && h === (process.env.CUSTOMER_HOST || "").toLowerCase() ? "customer" : h && h === (process.env.CONTRACTOR_HOST || "").toLowerCase() ? "contractor" : null; };
+function portalPage(res, role, base) {
+  const s = acc.getSettings(), name = s.business_name || "Your account", title = role === "customer" ? `${name} customer portal` : `${name} contractor portal`;
+  const card = role === "customer" && bookings.enabled() ? square.publicConfig() : null;
+  res.writeHead(200, { "Content-Type": TYPES[".html"], "Cache-Control": "no-cache", ...(card ? { "Content-Security-Policy": SQUARE_CSP } : {}) });
+  res.end(`<!doctype html><html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow">
+<title>${title.replace(/[<&>"]/g, "")}</title><link rel="stylesheet" href="${base}/portal.css"></head>
+<body><div id="app" data-role="${role}" data-base="${base}" data-name="${name.replace(/[<&>"]/g, "")}"></div>
+${card ? `<script src="https://${card.production ? "" : "sandbox."}web.squarecdn.com/v1/square.js"></script>` : ""}<script src="${base}/portal.js" type="module"></script></body></html>`);
+}
 // Only the pages that take a card payment may load Square.
 const SQUARE_CSP = "default-src 'self'; script-src 'self' https://web.squarecdn.com https://sandbox.web.squarecdn.com; style-src 'self' 'unsafe-inline' https://web.squarecdn.com https://sandbox.web.squarecdn.com; frame-src https://web.squarecdn.com https://sandbox.web.squarecdn.com; connect-src 'self' https://pci-connect.squareup.com https://pci-connect.squareupsandbox.com; font-src 'self' https://square-fonts-production-f.squarecdn.com https://d1g145x70srn7h.cloudfront.net; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".map": "application/json" };
@@ -369,7 +437,13 @@ export const server = http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url, "http://x");
     let pathname = url.pathname;
-    if (BASE) {
+    const onPortalHost = portalHost(req);
+    if (onPortalHost) {
+      // Its own host: the portal page at the root, its API and files, nothing of the admin.
+      if (pathname === "/") { if (req.method !== "GET") throw new HttpError(404, "Not found"); return portalPage(res, onPortalHost, ""); }
+      const ok = pathname.startsWith(`/api/p/${onPortalHost}/`) || pathname === "/portal.css" || pathname === "/portal.js"; // invoice links point at BASE_URL, so they open on the main address
+      if (!ok) throw new HttpError(404, "Not found");
+    } else if (BASE) {
       if (pathname === BASE) { res.writeHead(302, { Location: BASE + "/" }); return res.end(); }
       if (!pathname.startsWith(BASE + "/")) throw new HttpError(404, "Not found");
       pathname = pathname.slice(BASE.length);
@@ -415,6 +489,7 @@ export const server = http.createServer(async (req, res) => {
         : `<h1>Stop future visits?</h1><p>This ends your repeat inspections.</p><form method="post"><button style="font-size:16px;padding:10px 18px">Stop future visits</button></form>`}</body>`);
     }
     if (req.method !== "GET") throw new HttpError(404, "Not found");
+    if (pathname === "/customer" || pathname === "/contractor") return portalPage(res, pathname.slice(1), BASE);
     const pub = PUBLIC_FILES[pathname];
     if (pub) {
       res.writeHead(200, { "Content-Type": TYPES[path.extname(pub)], "Cache-Control": "no-cache" });

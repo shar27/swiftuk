@@ -195,8 +195,9 @@ export function startSchedule() {
 export const byToken = (t) => db.prepare("SELECT * FROM bookings WHERE token = ? AND status != 'pending'").get(String(t));
 export const cancel = (t) => db.prepare("UPDATE bookings SET status = 'cancelled' WHERE token = ? AND status = 'active'").run(String(t)).changes > 0;
 
-/** Pay an unpaid booking invoice from its public page. */
-export const payable = (inv) => square.enabled() && inv.status === "issued" && inv.balance_pence > 0 && !!db.prepare("SELECT 1 FROM booking_invoices WHERE invoice_id = ?").get(inv.id);
+/** Pay an unpaid booking or job invoice from its public page. */
+// Booking invoices, and invoices raised for a job (such as the one issued when a contractor uploads the report).
+export const payable = (inv) => square.enabled() && inv.status === "issued" && inv.balance_pence > 0 && (inv.job_id != null || !!db.prepare("SELECT 1 FROM booking_invoices WHERE invoice_id = ?").get(inv.id));
 export async function payInvoice(token, body, fail) {
   const inv = acc.loadInvoiceByToken(token);
   if (!inv || !payable(inv)) fail("There is nothing to pay on this invoice", 404);
