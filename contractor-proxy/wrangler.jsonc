@@ -4,6 +4,10 @@
   "compatibility_date": "2026-12-01",
   "workers_dev": false,
   "preview_urls": false,
-  "routes": [{ "pattern": "contractor.propertyinspectionsuk.co.uk", "custom_domain": true }],
+  // customer.* is a proxied DNS record (a CNAME to Railway), so it takes an ordinary route rather than a custom domain.
+  "routes": [
+    { "pattern": "contractor.propertyinspectionsuk.co.uk", "custom_domain": true },
+    { "pattern": "customer.propertyinspectionsuk.co.uk/*", "zone_name": "propertyinspectionsuk.co.uk" }
+  ],
   "vars": { "PORTAL_ORIGIN": "https://portal-production-29da75bf.up.railway.app" }
 }

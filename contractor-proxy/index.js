@@ -1,5 +1,5 @@
-// contractor.propertyinspectionsuk.co.uk: passes every request to the portal on Railway, which then shows only the
-// contractor portal (it reads X-Portal-Host). Railway's plan allows no more custom domains, so Cloudflare holds this one.
+// contractor. and customer.propertyinspectionsuk.co.uk: passes every request to the portal on Railway, which then shows only
+// that portal (it reads X-Portal-Host). Railway's plan allows no more custom domains, so Cloudflare holds this one.
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
