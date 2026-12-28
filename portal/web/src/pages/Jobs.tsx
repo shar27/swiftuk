@@ -60,6 +60,7 @@ export default function JobsPage() {
   const [dragId, setDragId] = useState<number | null>(null);
   const [over, setOver] = useState<string | null>(null);
   const [people, setPeople] = useState(false);
+  const [cal, setCal] = useState(false);
   const [crew, setCrew] = useState<Contractor[]>([]);
   const loadCrew = useCallback(async () => setCrew((await api<{ contractors: Contractor[] }>("GET", "/api/portal/contractors")).contractors), []);
   useEffect(() => { loadCrew().catch(() => {}); }, [loadCrew]);
@@ -91,6 +92,7 @@ export default function JobsPage() {
             <Icon name="search" />
             <input type="search" placeholder="Search jobs…" aria-label="Search jobs" value={filter} onChange={(e) => setFilter(e.target.value)} />
           </label>
+          <button className="btn" onClick={() => setCal(true)}>Calendar</button>
           <button className="btn" onClick={() => setPeople(true)}>Contractors{crew.some((c) => !c.approved) ? ` (${crew.filter((c) => !c.approved).length} to approve)` : ""}</button>
           <button className="btn primary" onClick={() => setOpen("new")}><Icon name="plus" />New job</button>
         </>
@@ -138,6 +140,7 @@ export default function JobsPage() {
         </div>
       </main>
       {open !== null && <JobDialog board={board} crew={crew} jobId={open === "new" ? null : open} reload={load} onClose={() => setOpen(null)} />}
+      {cal && <CalendarDialog onClose={() => setCal(false)} />}
       {people && <ContractorsDialog crew={crew} reload={loadCrew} onClose={() => setPeople(false)} />}
     </Shell>
   );
@@ -145,6 +148,37 @@ export default function JobsPage() {
 
 const BLANK: Omit<Job, "id" | "tasks"> = { title: "", customer_name: "", customer_phone: "", customer_email: "", address: "", description: "", due_date: "", priority: "normal", status: "new", contractor_id: null, price_pence: 0 };
 const toPence = (s: string) => { const n = Math.round(Number(String(s).replace(/[£,\s]/g, "")) * 100); return Number.isFinite(n) && n >= 0 ? n : NaN; };
+
+type CalLinks = { url: string; google: string; apple: string; outlook: string };
+function CalendarDialog({ onClose }: { onClose: () => void }) {
+  const { guard } = useToast();
+  const [exists, setExists] = useState<boolean | null>(null);
+  const [links, setLinks] = useState<CalLinks | null>(null);
+  useEffect(() => { api<{ exists: boolean }>("GET", "/api/portal/calendar").then((r) => setExists(r.exists)).catch(() => {}); }, []);
+  const make = guard(async () => setLinks(await api<CalLinks>("POST", "/api/portal/calendar")));
+  return (
+    <Dialog label="Calendar" onClose={onClose}>
+      <div className="dlg">
+        <header><h2>All jobs in your calendar</h2><button type="button" className="btn" onClick={onClose}>Close</button></header>
+        <div className="body">
+          <p className="sub">Every job with a due date appears on that date, with the address, customer and contractor, and updates by itself. Contractors get their own link in the contractor portal, showing only their jobs.</p>
+          {links ? (
+            <>
+              <p><a className="btn primary" href={links.google} target="_blank" rel="noopener">Add to Google Calendar</a> <a className="btn" href={links.apple}>Apple Calendar</a> <a className="btn" href={links.outlook} target="_blank" rel="noopener">Outlook</a></p>
+              <label htmlFor="cal-url">Or subscribe by URL</label><input id="cal-url" readOnly value={links.url} onFocus={(e) => e.target.select()} />
+              <p className="sub">Keep this link private: anyone with it can see every job and customer. Google can take a few hours to show changes.</p>
+            </>
+          ) : (
+            <>
+              {exists && <p className="sub">You already have a link. Making a new one stops the old one working.</p>}
+              <button type="button" className="btn primary" onClick={make}>{exists ? "Make a new link" : "Get the calendar link"}</button>
+            </>
+          )}
+        </div>
+      </div>
+    </Dialog>
+  );
+}
 
 function ContractorsDialog({ crew, reload, onClose }: { crew: Contractor[]; reload: () => Promise<void>; onClose: () => void }) {
   const { toast, guard } = useToast();

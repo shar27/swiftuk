@@ -189,3 +189,29 @@ test("Google sign-in: checks the state, makes a pending contractor, and signs th
   const home = await (await k("GET", "/api/p/contractor/home")).json();
   assert.equal(home.pending, true); assert.equal(home.me.email, "g@trade.test");
 });
+
+test("calendar: a contractor's feed shows only their dated jobs; links can be replaced; the admin feed shows all", async () => {
+  const k = browser("10.0.2.1");
+  await signIn(k, "contractor", "sam@trade.test");
+  db.prepare("UPDATE jobs SET due_date = ?, description = 'Bring ladder; side gate, code 12' WHERE id = ?").run(new Date(Date.now() + 5 * 864e5).toISOString().slice(0, 10), jobId);
+  db.prepare("UPDATE jobs SET due_date = ? WHERE title = 'Someone else'").run(new Date(Date.now() + 6 * 864e5).toISOString().slice(0, 10));
+  const l = await (await k("POST", "/api/p/contractor/calendar")).json();
+  assert.match(l.url, /^https:\/\/contractor\.test\/cal\/k\d+\.[\w-]+\.ics$/);
+  assert.match(l.google, /^https:\/\/calendar\.google\.com\/calendar\/r\?cid=webcal/);
+  const path = new URL(l.url).pathname, ics = await (await real(base + path)).text();
+  assert.match(ics, /^BEGIN:VCALENDAR\r\n/); assert.equal((ics.match(/BEGIN:VEVENT/g) || []).length, 1);
+  const flat = ics.replace(/\r\n /g, "");
+  assert.match(flat, /SUMMARY:✓ Damp inspection – 12 High Street/); assert.match(flat, /side gate\\, code 12/); assert.match(flat, /DTSTAMP:\d{8}T\d{6}Z\r\n/);
+  assert.ok(ics.split("\r\n").every((line) => Buffer.byteLength(line) <= 75), "lines are folded");
+  // A new link stops the old one.
+  await k("POST", "/api/p/contractor/calendar");
+  assert.equal((await real(base + path)).status, 404);
+  assert.equal((await real(base + "/cal/k1.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.ics")).status, 404);
+  // A pending contractor gets no link.
+  const p = browser("10.0.2.2"); await signIn(p, "contractor", "g@trade.test");
+  assert.equal((await p("POST", "/api/p/contractor/calendar")).status, 403);
+  // Admin feed (signed in as admin through the API needs a session; use the module directly).
+  const cal = await import("../calendar.js");
+  const all = cal.feed(cal.resetAdmin(), { calName: "All", portalLink: "https://portal.test", host: "portal.test" });
+  assert.match(all, /SUMMARY:Someone else/); assert.match(all, /SUMMARY:✓ Damp inspection/); assert.match(all, /Contractor: (New Trade Ltd|Sam Fixer)/);
+});

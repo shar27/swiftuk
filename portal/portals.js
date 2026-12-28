@@ -208,6 +208,7 @@ export function customerHome(a) {
   return { me: { email: a.email, name: a.name }, jobs, invoices, bookings, owed_pence: invoices.filter((i) => i.state !== "void").reduce((n, i) => n + Math.max(0, i.balance_pence), 0) };
 }
 export const contractorHome = (a) => !a.approved ? { me: { email: a.email, name: a.name }, pending: true, jobs: [] } : ({ me: { email: a.email, name: a.name },
+  calendar: !!db.prepare("SELECT cal_hash FROM portal_accounts WHERE id = ?").get(a.id)?.cal_hash,
   jobs: db.prepare("SELECT * FROM jobs WHERE contractor_id = ? ORDER BY (status = 'done'), due_date = '', due_date, id").all(a.id).map((j) => jobView(j, { forContractor: true })) });
 
 /** A file the signed-in person may download: their own job's (customer, by email) or an assigned job's (contractor). */

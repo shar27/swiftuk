@@ -153,8 +153,28 @@ function contractor(d) {
     h("p", { class: "muted" }, "Once you're approved, the jobs we give you will appear here."))));
   const open = d.jobs.filter((j) => j.status !== "done"), done = d.jobs.filter((j) => j.status === "done");
   app.replaceChildren(top(d.me), h("main", {}, h("p", { class: "muted" }, `Signed in as ${d.me.name || d.me.email}`),
-    h("h1", {}, `Your jobs (${open.length})`), open.length ? open.map(workCard) : h("div", { class: "box" }, h("p", {}, "No open jobs assigned to you.")),
+    calendarBox(d), h("h1", {}, `Your jobs (${open.length})`), open.length ? open.map(workCard) : h("div", { class: "box" }, h("p", {}, "No open jobs assigned to you.")),
     done.length ? [h("h1", {}, "Finished"), done.map(workCard)] : null));
+}
+function calendarBox(d) {
+  const box = h("details", { class: "box" }, h("summary", {}, h("strong", {}, "See your jobs in your calendar")));
+  const go = h("button", { class: "btn", type: "button" }, d.calendar ? "Get a new calendar link" : "Get my calendar link");
+  const intro = h("p", { class: "muted" }, "Your jobs appear in Google, Apple or Outlook Calendar on their dates and update by themselves. Jobs without a date don't show.",
+    d.calendar ? " You already have a link: making a new one stops the old one working, so add the new one to your calendar again." : "");
+  go.addEventListener("click", busy(go, async () => {
+    const l = await call("POST", "/calendar");
+    const url = h("input", { readonly: true, value: l.url, onfocus: (e) => e.target.select() });
+    box.replaceChildren(h("summary", {}, h("strong", {}, "See your jobs in your calendar")),
+      h("p", {}, "Choose your calendar:"),
+      h("p", {}, h("a", { class: "btn", href: l.google, target: "_blank", rel: "noopener" }, "Google Calendar"), " ",
+        h("a", { class: "btn alt", href: l.apple }, "Apple Calendar (iPhone, Mac)"), " ",
+        h("a", { class: "btn alt", href: l.outlook, target: "_blank", rel: "noopener" }, "Outlook")),
+      h("label", {}, "Or copy this link into any calendar app (\"subscribe by URL\")"), url,
+      h("p", { class: "muted" }, "Keep this link private: anyone with it can see your jobs. Google can take a few hours to show changes; Apple and Outlook are quicker."));
+    box.open = true;
+  }));
+  box.append(intro, go);
+  return box;
 }
 function workCard(j) {
   const card = h("div", { class: "box" });

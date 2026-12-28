@@ -16,6 +16,7 @@ import * as outreach from "./outreach.js";
 import * as bookings from "./bookings.js";
 import * as square from "./square.js";
 import * as portals from "./portals.js";
+import * as cal from "./calendar.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const COOKIE = "jb_session";
@@ -382,6 +383,19 @@ route("POST", `/api/p/${R}/login`, async (req, res, m, b) => {
   addFail("pe:" + email); // every code request counts, so nobody can flood an inbox
   json(res, 200, await portals.startLogin(m[1], email, fail));
 }, { open: true, limit: 2_000 });
+/* ---------- calendar subscriptions ---------- */
+const calOrigin = (role) => role === "contractor" && process.env.CONTRACTOR_HOST ? `https://${process.env.CONTRACTOR_HOST}` : baseUrl();
+const calLinks = (url, name) => ({ url, google: `https://calendar.google.com/calendar/r?cid=${encodeURIComponent(url.replace(/^https:/, "webcal:"))}`,
+  apple: url.replace(/^https?:/, "webcal:"), outlook: `https://outlook.live.com/calendar/0/addfromweb?url=${encodeURIComponent(url)}&name=${encodeURIComponent(name)}` });
+// Makes a new link (and stops the old one). The link is only shown now, so pressing it again is how you see it again.
+route("POST", "/api/p/contractor/calendar", (req, res) => {
+  const a = pme(req, "contractor");
+  if (!a.approved) fail("Your account is waiting for approval", 403);
+  json(res, 200, calLinks(`${calOrigin("contractor")}/cal/${cal.resetContractor(a.id)}.ics`, "My jobs"));
+}, { open: true });
+route("GET", "/api/portal/calendar", (req, res) => json(res, 200, { exists: cal.adminHasLink() }));
+route("POST", "/api/portal/calendar", (req, res) => json(res, 200, calLinks(`${baseUrl()}/cal/${cal.resetAdmin()}.ics`, "All jobs")));
+
 route("POST", "/api/p/contractor/signup", async (req, res, _m, b) => {
   const ip = clientIp(req), email = String(b.email || "").trim().toLowerCase().slice(0, 200);
   if (locked("ip:" + ip) || locked("pe:" + email) || locked("su:" + ip)) fail("Too many attempts. Try again in 15 minutes.", 429);
@@ -468,7 +482,7 @@ export const server = http.createServer(async (req, res) => {
     if (onPortalHost) {
       // Its own host: the portal page at the root, its API and files, nothing of the admin.
       if (pathname === "/") { if (req.method !== "GET") throw new HttpError(404, "Not found"); return portalPage(res, onPortalHost, ""); }
-      const ok = pathname.startsWith(`/api/p/${onPortalHost}/`) || pathname === "/portal.css" || pathname === "/portal.js"; // invoice links point at BASE_URL, so they open on the main address
+      const ok = pathname.startsWith(`/api/p/${onPortalHost}/`) || pathname === "/portal.css" || pathname === "/portal.js" || (onPortalHost === "contractor" && pathname.startsWith("/cal/")); // invoice links point at BASE_URL, so they open on the main address
       if (!ok) throw new HttpError(404, "Not found");
     } else if (BASE) {
       if (pathname === BASE) { res.writeHead(302, { Location: BASE + "/" }); return res.end(); }
@@ -521,6 +535,15 @@ export const server = http.createServer(async (req, res) => {
       const own = pathname === "/customer" ? (process.env.CUSTOMER_REDIRECT === "1" && process.env.CUSTOMER_HOST) : process.env.CONTRACTOR_HOST;
       if (own) { res.writeHead(301, { Location: `https://${own}/` }); return res.end(); }
       return portalPage(res, pathname.slice(1), BASE);
+    }
+    const cal$ = req.method === "GET" && pathname.match(/^\/cal\/([\w.-]{20,80})\.ics$/);
+    if (cal$) {
+      const name = acc.getSettings().business_name || "Jobs";
+      const body = cal.feed(cal$[1], { calName: cal$[1].startsWith("a.") ? `${name}: all jobs` : `${name}: my jobs`, host: new URL(baseUrl() || "http://portal").hostname,
+        portalLink: cal$[1].startsWith("a.") ? baseUrl() : calOrigin("contractor") });
+      if (!body) throw new HttpError(404, "Not found");
+      res.writeHead(200, { "Content-Type": "text/calendar; charset=utf-8", "Cache-Control": "private, max-age=300", "Content-Disposition": 'inline; filename="jobs.ics"' });
+      return res.end(body);
     }
     const pub = PUBLIC_FILES[pathname];
     if (pub) {
