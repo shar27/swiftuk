@@ -1,0 +1,11 @@
+portal/.env
+portal/data/
+portal/templates/
+**/node_modules/
+portal/web/dist/
+portal/*.xlsx
+portal/*jobs*.json
+portal/PH1pqWel*
+/web/
+/build/
+/docs/
