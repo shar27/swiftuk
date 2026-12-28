@@ -13,6 +13,8 @@ import * as assist from "./assist.js";
 import * as leads from "./leads.js";
 import * as chat from "./chat.js";
 import * as outreach from "./outreach.js";
+import * as bookings from "./bookings.js";
+import * as square from "./square.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const COOKIE = "jb_session";
@@ -281,6 +283,34 @@ route("POST", "/api/leads/intake", (req, res, _m, b) => {
   if (!r.duplicate) notify("lead_created", leads.get(r.id));
   json(res, 200, { ok: true, id: r.id, duplicate: r.duplicate });
 }, { open: true, limit: 30_000 });
+// Website bookings. Only the site's own worker may call these two (same shared secret as the enquiry form).
+const fromSite = (req) => {
+  const secret = process.env.LEADS_SECRET || "", given = String(req.headers.authorization || "").replace(/^Bearer\s+/i, "");
+  if (!secret) fail("Not found", 404);
+  if (secret.length < 16 || given.length !== secret.length || !crypto.timingSafeEqual(Buffer.from(given), Buffer.from(secret))) fail("Not allowed", 401);
+};
+const attempts = new Map(); // card attempts per visitor, to stop stolen-card testing
+function limitCard(ip) {
+  const now = Date.now();
+  for (const [k, v] of attempts) if (v.reset < now) attempts.delete(k);
+  const a = attempts.get(ip) || { n: 0, reset: now + 15 * 60000 };
+  if (a.n >= 6) fail("Too many attempts. Please try again in 15 minutes.", 429);
+  a.n++; attempts.set(ip, a);
+}
+route("GET", "/api/public/booking", (req, res) => {
+  fromSite(req);
+  json(res, 200, bookings.enabled() ? { enabled: true, pricePence: bookings.PRICE_PENCE, noticeDays: bookings.NOTICE_DAYS, square: square.publicConfig() } : { enabled: false });
+}, { open: true });
+route("POST", "/api/public/booking", async (req, res, _m, b) => {
+  fromSite(req);
+  limitCard(String(req.headers["x-visitor-ip"] || "").slice(0, 64));
+  json(res, 200, await bookings.create(b, fail));
+}, { open: true, limit: 12_000 });
+// Called from the public invoice page; the long secret invoice token is the permission.
+route("POST", "/api/public/invoices/([A-Za-z0-9_-]{20,64})/pay", async (req, res, m, b) => {
+  limitCard(clientIp(req));
+  json(res, 200, await bookings.payInvoice(m[1], b, fail));
+}, { open: true, limit: 4_000 });
 // The website chat assistant. Only the site's own worker may call this (shared secret); it passes the visitor's IP for rate limiting.
 route("POST", "/api/public/chat", async (req, res, _m, b) => {
   if (!chat.enabled()) fail("Not found", 404);
@@ -325,7 +355,9 @@ route("GET", "/api/inspections/(\\d+)/download", (req, res, m) => {
 const DIST = process.env.WEB_DIST || path.join(here, "web", "dist");
 const APP_PAGES = new Set(["/", "/index.html", "/login", "/inspections", "/leads", "/accounting"]);
 // Served to the public invoice page (rendered by accounting.js), so they stay as plain files.
-const PUBLIC_FILES = { "/invoice.css": "invoice.css", "/invoice.js": "invoice.js" };
+const PUBLIC_FILES = { "/invoice.css": "invoice.css", "/invoice.js": "invoice.js", "/invoice-pay.js": "invoice-pay.js" };
+// Only the pages that take a card payment may load Square.
+const SQUARE_CSP = "default-src 'self'; script-src 'self' https://web.squarecdn.com https://sandbox.web.squarecdn.com; style-src 'self' 'unsafe-inline' https://web.squarecdn.com https://sandbox.web.squarecdn.com; frame-src https://web.squarecdn.com https://sandbox.web.squarecdn.com; connect-src 'self' https://pci-connect.squareup.com https://pci-connect.squareupsandbox.com; font-src 'self' https://square-fonts-production-f.squarecdn.com https://d1g145x70srn7h.cloudfront.net; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".map": "application/json" };
 const SEC = {
   "Content-Security-Policy": "default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
@@ -367,8 +399,20 @@ export const server = http.createServer(async (req, res) => {
       const inv = acc.loadInvoiceByToken(inv$[1]);
       const signedInNow = !!currentUser(req);
       if (!inv || (inv.status === "draft" && !signedInNow)) throw new HttpError(404, "Not found");
+      const card = bookings.payable(inv) ? square.publicConfig() : null;
+      res.writeHead(200, { "Content-Type": TYPES[".html"], "Cache-Control": "no-store", ...(card ? { "Content-Security-Policy": SQUARE_CSP } : {}) });
+      return res.end(acc.renderInvoicePage(inv, BASE, { preview: inv.status === "draft", card }));
+    }
+    const cancel$ = pathname.match(/^\/b\/([A-Za-z0-9_-]{20,64})$/);
+    if (cancel$ && (req.method === "GET" || req.method === "POST")) {
+      // GET only shows a button (mail scanners open links); the POST does the cancelling.
+      if (req.method === "POST") bookings.cancel(cancel$[1]);
+      const b = bookings.byToken(cancel$[1]);
+      if (!b) throw new HttpError(404, "Not found");
       res.writeHead(200, { "Content-Type": TYPES[".html"], "Cache-Control": "no-store" });
-      return res.end(acc.renderInvoicePage(inv, BASE, { preview: inv.status === "draft" }));
+      return res.end(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Your visits</title><body style="font-family:system-ui,Arial,sans-serif;max-width:480px;margin:12vh auto;padding:0 20px;color:#1b2421">${b.status === "cancelled"
+        ? "<h1>Future visits stopped</h1><p>We won't raise any more invoices for this booking. Contact us about any visit already invoiced.</p>"
+        : `<h1>Stop future visits?</h1><p>This ends your repeat inspections.</p><form method="post"><button style="font-size:16px;padding:10px 18px">Stop future visits</button></form>`}</body>`);
     }
     if (req.method !== "GET") throw new HttpError(404, "Not found");
     const pub = PUBLIC_FILES[pathname];
@@ -402,5 +446,6 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const port = Number(process.env.PORT) || 3000;
   server.listen(port, () => console.log(`Job board running on http://localhost:${port}  (email: ${process.env.RESEND_API_KEY ? "Resend enabled" : "NOT sending, no RESEND_API_KEY"}, Revolut: ${bank.configured() ? (process.env.REVOLUT_ENV === "sandbox" ? "sandbox" : "live") : "off"})`));
   bank.startSchedule();
+  bookings.startSchedule();
 outreach.startSchedule();
 }

@@ -17,3 +17,9 @@ footer{margin-top:2.5rem;padding-top:1rem;border-top:1px solid #DCE3F0;color:#47
 .stamp{position:absolute;top:2.2rem;right:50%;transform:translateX(50%) rotate(-10deg);border:4px solid #1c5a2e;color:#1c5a2e;font-weight:900;font-size:2.4rem;letter-spacing:.15em;padding:.1rem 1rem;border-radius:8px;opacity:.28;pointer-events:none}
 @media(max-width:560px){.meta{grid-template-columns:1fr}.from{text-align:left}}
 @media print{body{background:#fff}.bar{display:none}.sheet{box-shadow:none;margin:0;padding:0;max-width:none}}
+
+.card-pay{margin:16px 0}
+.card-pay button{font:600 16px system-ui,sans-serif;padding:12px 22px;border:0;border-radius:8px;background:#173f35;color:#fff;cursor:pointer}
+.card-pay button:disabled{opacity:.5}
+#pay-message{color:#b3261e}
+@media print{.card-pay{display:none}}

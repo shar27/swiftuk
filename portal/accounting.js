@@ -234,7 +234,7 @@ ${s.payment_details ? `<p><strong>How to pay</strong><br>${esc(s.payment_details
   return send({ jobId: inv.job_id, kind: "invoice", to: inv.customer_email, subject: `Invoice ${inv.number} from ${s.business_name}`, text, html, replyTo: s.business_email || undefined });
 }
 
-export function renderInvoicePage(inv, base, { preview = false } = {}) {
+export function renderInvoicePage(inv, base, { preview = false, card = null } = {}) {
   const s = getSettings(), vat = s.vat_registered === "1";
   const stamp = inv.state === "paid" ? "PAID" : inv.state === "void" ? "VOID" : inv.state === "draft" ? "DRAFT" : "";
   const rows = inv.lines.map((l) => `<tr><td>${esc(l.description)}</td><td class="n">${esc(+l.qty)}</td><td class="n">${esc(gbp(l.unit_pence))}</td><td class="n">${esc(gbp(Math.round(l.qty * l.unit_pence)))}</td></tr>`).join("");
@@ -252,10 +252,11 @@ ${s.business_email ? `<br>${esc(s.business_email)}` : ""}${s.business_phone ? `<
 <table><thead><tr><th>Description</th><th class="n">Qty</th><th class="n">Price</th><th class="n">Amount</th></tr></thead><tbody>${rows}</tbody></table>
 <dl class="sum"><div><dt>Subtotal</dt><dd>${esc(gbp(inv.net_pence))}</dd></div>${vat ? `<div><dt>VAT at ${inv.vat_rate}%</dt><dd>${esc(gbp(inv.vat_pence))}</dd></div>` : ""}
 <div class="tot"><dt>Total</dt><dd>${esc(gbp(inv.total_pence))}</dd></div>${inv.paid_pence ? `<div><dt>Paid</dt><dd>-${esc(gbp(inv.paid_pence))}</dd></div><div class="tot"><dt>Balance due</dt><dd>${esc(gbp(inv.balance_pence))}</dd></div>` : ""}</dl>
+${card ? `<section class="card-pay" id="pay-card" data-app="${esc(card.applicationId)}" data-location="${esc(card.locationId)}" data-amount="${(inv.balance_pence / 100).toFixed(2)}" data-token="${esc(inv.token)}" data-base="${esc(base)}"><h2>Pay by card</h2><div id="card-container"></div><button type="button" id="pay-button" disabled>Pay ${esc(gbp(inv.balance_pence))}</button><p id="pay-message" role="alert"></p></section>` : ""}
 ${s.payment_details ? `<section class="pay"><h2>How to pay</h2><p>${esc(s.payment_details).replace(/\n/g, "<br>")}</p></section>` : ""}
 ${inv.notes ? `<section><h2>Notes</h2><p>${esc(inv.notes).replace(/\n/g, "<br>")}</p></section>` : ""}
 ${s.invoice_footer ? `<footer>${esc(s.invoice_footer).replace(/\n/g, "<br>")}</footer>` : ""}</main>
-<script src="${esc(base)}/invoice.js" type="module"></script></body></html>`;
+<script src="${esc(base)}/invoice.js" type="module"></script>${card ? `<script src="https://${card.production ? "" : "sandbox."}web.squarecdn.com/v1/square.js"></script><script src="${esc(base)}/invoice-pay.js" type="module"></script>` : ""}</body></html>`;
 }
 
 /* ---------- transactions ---------- */
