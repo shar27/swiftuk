@@ -84,7 +84,7 @@ const jobFields = (b, partial = false) => {
   if (has("due_date")) out.due_date = dateStr(b.due_date, "Due date");
   if (has("contractor_id")) {
     if (b.contractor_id == null || b.contractor_id === "") out.contractor_id = null;
-    else { const c = portals.account(Number(b.contractor_id)); if (!c || c.role !== "contractor") throw new HttpError(400, "Choose a contractor from the list"); out.contractor_id = c.id; }
+    else { const c = portals.account(Number(b.contractor_id)); if (!c || c.role !== "contractor" || !c.approved) throw new HttpError(400, "Choose an approved contractor from the list"); out.contractor_id = c.id; }
   }
   if (has("price_pence")) { const p = Number(b.price_pence || 0); if (!Number.isInteger(p) || p < 0 || p > 100_000_000) throw new HttpError(400, "Price must be a whole number of pence"); out.price_pence = p; }
   if (has("priority")) { const p = str(b.priority || "normal", 10); if (!PRIORITIES.includes(p)) throw new HttpError(400, "Bad priority"); out.priority = p; }
@@ -360,6 +360,7 @@ route("GET", "/api/inspections/(\\d+)/download", (req, res, m) => {
 // Admin side: contractor accounts, and what contractors have posted on a job.
 route("GET", "/api/portal/contractors", (req, res) => json(res, 200, { contractors: portals.contractors(), urls: { customer: portals.portalUrl("customer"), contractor: portals.portalUrl("contractor") } }));
 route("POST", "/api/portal/contractors", (req, res, _m, b) => json(res, 201, { contractor: portals.addContractor(b, fail) }));
+route("POST", "/api/portal/contractors/(\\d+)/approve", (req, res, m) => { if (!portals.approveContractor(idOf(m))) fail("Contractor not found", 404); json(res, 200, { ok: true }); });
 route("DELETE", "/api/portal/contractors/(\\d+)", (req, res, m) => { if (!portals.removeContractor(idOf(m))) fail("Contractor not found", 404); json(res, 200, { ok: true }); });
 route("GET", "/api/jobs/(\\d+)/portal", (req, res, m) => { need(idOf(m)); json(res, 200, portals.adminJobExtras(idOf(m))); });
 route("GET", "/api/files/(\\d+)", (req, res, m) => sendFile(res, portals.fileFor(null, idOf(m))));
@@ -381,6 +382,29 @@ route("POST", `/api/p/${R}/login`, async (req, res, m, b) => {
   addFail("pe:" + email); // every code request counts, so nobody can flood an inbox
   json(res, 200, await portals.startLogin(m[1], email, fail));
 }, { open: true, limit: 2_000 });
+route("POST", "/api/p/contractor/signup", async (req, res, _m, b) => {
+  const ip = clientIp(req), email = String(b.email || "").trim().toLowerCase().slice(0, 200);
+  if (locked("ip:" + ip) || locked("pe:" + email) || locked("su:" + ip)) fail("Too many attempts. Try again in 15 minutes.", 429);
+  addFail("pe:" + email); addFail("su:" + ip);
+  json(res, 200, await portals.signUpContractor(b, fail));
+}, { open: true, limit: 2_000 });
+// Google sign-in. Google sends the person back to /callback with a code; the state cookie proves the round trip started here.
+const googleBack = (req, role) => `${portalHost(req) ? `https://${req.headers.host}` : baseUrl()}/api/p/${role}/google/callback`;
+const portalHome = (req, role) => (portalHost(req) ? "/" : `${BASE}/${role}`);
+const redirect = (res, to, cookies = []) => { res.writeHead(302, { Location: to, "Cache-Control": "no-store", "Set-Cookie": cookies }); res.end(); };
+route("GET", `/api/p/${R}/google`, (req, res, m) => {
+  if (!portals.googleEnabled()) fail("Not found", 404);
+  const state = crypto.randomBytes(24).toString("base64url");
+  redirect(res, portals.googleAuthUrl(googleBack(req, m[1]), state),
+    [`jb_gstate=${state}; HttpOnly; SameSite=Lax; Path=/; Max-Age=600${process.env.COOKIE_SECURE === "1" ? "; Secure" : ""}`]);
+}, { open: true });
+route("GET", `/api/p/${R}/google/callback`, async (req, res, m) => {
+  const role = m[1], home = portalHome(req, role), clear = `jb_gstate=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0`;
+  const want = ((req.headers.cookie || "").split(/;\s*/).find((c) => c.startsWith("jb_gstate=")) || "").slice(10), got = q(req.url, "state");
+  if (!want || want.length !== got.length || !crypto.timingSafeEqual(Buffer.from(want), Buffer.from(got)) || !q(req.url, "code")) return redirect(res, `${home}?signin=failed`, [clear]);
+  try { redirect(res, home, [clear, pcookie(role, await portals.googleLogin(role, q(req.url, "code"), googleBack(req, role), fail), 30 * 86400)]); }
+  catch (e) { if (!(e instanceof HttpError)) console.error(e); redirect(res, `${home}?signin=failed`, [clear]); }
+}, { open: true });
 route("POST", `/api/p/${R}/verify`, (req, res, m, b) => {
   const ip = clientIp(req);
   if (locked("ip:" + ip)) fail("Too many attempts. Try again in 15 minutes.", 429);
@@ -421,7 +445,7 @@ function portalPage(res, role, base) {
   res.writeHead(200, { "Content-Type": TYPES[".html"], "Cache-Control": "no-cache", ...(card ? { "Content-Security-Policy": SQUARE_CSP } : {}) });
   res.end(`<!doctype html><html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow">
 <title>${title.replace(/[<&>"]/g, "")}</title><link rel="stylesheet" href="${base}/portal.css"></head>
-<body><div id="app" data-role="${role}" data-base="${base}" data-name="${name.replace(/[<&>"]/g, "")}"></div>
+<body><div id="app" data-role="${role}" data-base="${base}" data-google="${portals.googleEnabled() ? "1" : ""}" data-name="${name.replace(/[<&>"]/g, "")}"></div>
 ${card ? `<script src="https://${card.production ? "" : "sandbox."}web.squarecdn.com/v1/square.js"></script>` : ""}<script src="${base}/portal.js" type="module"></script></body></html>`);
 }
 // Only the pages that take a card payment may load Square.

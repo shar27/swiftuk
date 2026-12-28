@@ -1,6 +1,8 @@
 // Customer and contractor portal. Everything is built with DOM nodes (never innerHTML), so nothing typed by anyone can run as code.
 const app = document.getElementById("app");
-const { role, base, name } = app.dataset;
+const { role, base, name, google } = app.dataset;
+const failedGoogle = new URLSearchParams(location.search).get("signin") === "failed";
+if (failedGoogle) history.replaceState(null, "", location.pathname);
 const API = `${base}/api/p/${role}`;
 
 const h = (tag, props = {}, ...kids) => {
@@ -35,22 +37,40 @@ const top = (me) => h("header", { class: "top" }, h("div", {}, h("strong", {}, n
   me ? h("button", { type: "button", onclick: async () => { await call("POST", "/logout"); location.reload(); } }, "Sign out") : null));
 
 /* ---------- sign in ---------- */
+const googleButton = (text) => google ? [h("a", { class: "btn google", href: `${API}/google` }, text), h("p", { class: "or" }, "or")] : [];
+function askCode(email, challenge) {
+  const code = h("input", { id: "code", inputmode: "numeric", autocomplete: "one-time-code", maxlength: "7", required: true });
+  const ok = h("button", { class: "btn", type: "submit" }, "Sign in");
+  const f2 = h("form", { class: "box narrow" }, h("h1", {}, "Check your email"),
+    h("p", { class: "muted" }, `If ${email} has an account, a code is on its way. It expires in 10 minutes.`),
+    h("label", { for: "code" }, "6-digit code"), code, ok, " ", h("button", { class: "btn alt", type: "button", onclick: () => render() }, "Start again"));
+  f2.addEventListener("submit", busy(ok, async () => { await call("POST", "/verify", { challenge, code: code.value }); render(); }));
+  app.replaceChildren(top(), h("main", {}, f2)); code.focus();
+}
+function signUp() {
+  const f = { name: h("input", { id: "s-name", autocomplete: "organization", required: true }), trade: h("input", { id: "s-trade", placeholder: "e.g. plumber, electrician, inspector" }),
+    phone: h("input", { id: "s-phone", type: "tel", autocomplete: "tel", required: true }), email: h("input", { id: "s-email", type: "email", autocomplete: "email", required: true }) };
+  const go = h("button", { class: "btn", type: "submit" }, "Sign up");
+  const form = h("form", { class: "box narrow" }, h("h1", {}, "Join as a contractor"), ...googleButton("Sign up with Google"),
+    h("label", { for: "s-name" }, "Your name or business name"), f.name, h("label", { for: "s-trade" }, "Your trade"), f.trade,
+    h("label", { for: "s-phone" }, "Phone"), f.phone, h("label", { for: "s-email" }, "Email address"), f.email,
+    h("p", { class: "muted" }, "We'll email you a code to confirm it's you. We check every new contractor before sending work."),
+    go, " ", h("button", { class: "btn alt", type: "button", onclick: () => signIn() }, "I already have an account"));
+  form.addEventListener("submit", busy(go, async () => {
+    const body = Object.fromEntries(Object.entries(f).map(([k, el]) => [k, el.value]));
+    askCode(body.email, (await call("POST", "/signup", body)).challenge);
+  }));
+  app.replaceChildren(top(), h("main", {}, form)); f.name.focus();
+}
 function signIn() {
   const email = h("input", { id: "email", type: "email", autocomplete: "email", required: true });
   const go = h("button", { class: "btn", type: "submit" }, "Email me a code");
   const form = h("form", { class: "box narrow" }, h("h1", {}, "Sign in"),
+    failedGoogle ? h("p", { class: "err" }, "Google sign-in didn't work. Please try again, or use your email.") : null, ...googleButton("Continue with Google"),
     h("p", { class: "muted" }, role === "customer" ? "Use the email address you gave us. We'll email you a 6-digit code: no password needed." : "Use the email address we registered for you. We'll email you a 6-digit code."),
-    h("label", { for: "email" }, "Email address"), email, go);
-  form.addEventListener("submit", busy(go, async () => {
-    const { challenge } = await call("POST", "/login", { email: email.value });
-    const code = h("input", { id: "code", inputmode: "numeric", autocomplete: "one-time-code", maxlength: "7", required: true });
-    const ok = h("button", { class: "btn", type: "submit" }, "Sign in");
-    const f2 = h("form", { class: "box narrow" }, h("h1", {}, "Check your email"),
-      h("p", { class: "muted" }, `If ${email.value} has an account, a code is on its way. It expires in 10 minutes.`),
-      h("label", { for: "code" }, "6-digit code"), code, ok, " ", h("button", { class: "btn alt", type: "button", onclick: () => render() }, "Start again"));
-    f2.addEventListener("submit", busy(ok, async () => { await call("POST", "/verify", { challenge, code: code.value }); render(); }));
-    app.replaceChildren(top(), h("main", {}, f2)); code.focus();
-  }));
+    h("label", { for: "email" }, "Email address"), email, go,
+    role === "contractor" ? h("p", { class: "muted" }, "New contractor? ", h("a", { href: "#", onclick: (e) => { e.preventDefault(); signUp(); } }, "Sign up here")) : null);
+  form.addEventListener("submit", busy(go, async () => askCode(email.value, (await call("POST", "/login", { email: email.value })).challenge)));
   app.replaceChildren(top(), h("main", {}, form)); email.focus();
 }
 
@@ -128,6 +148,9 @@ function bookForm(d) {
 
 /* ---------- contractor ---------- */
 function contractor(d) {
+  if (d.pending) return app.replaceChildren(top(d.me), h("main", {}, h("div", { class: "box narrow" }, h("h1", {}, "Thanks for signing up"),
+    h("p", {}, `You're signed in as ${d.me.email}. We check every new contractor before sending work, and we'll be in touch soon.`),
+    h("p", { class: "muted" }, "Once you're approved, the jobs we give you will appear here."))));
   const open = d.jobs.filter((j) => j.status !== "done"), done = d.jobs.filter((j) => j.status === "done");
   app.replaceChildren(top(d.me), h("main", {}, h("p", { class: "muted" }, `Signed in as ${d.me.name || d.me.email}`),
     h("h1", {}, `Your jobs (${open.length})`), open.length ? open.map(workCard) : h("div", { class: "box" }, h("p", {}, "No open jobs assigned to you.")),

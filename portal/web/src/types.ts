@@ -48,5 +48,5 @@ export interface Lead {
 }
 export interface LeadList { leads: Lead[]; counts: Record<string, number>; statuses: string[]; sources: string[] }
 export interface OutreachStatus { ready: boolean; sender: string; reply_to: string; per_day: number; sent_today: number; due: number; followups: boolean; ai: boolean; gaps: number[] }
-export interface Contractor { id: number; email: string; name: string; phone: string; open_jobs: number }
+export interface Contractor { id: number; email: string; name: string; phone: string; trade: string; approved: number; open_jobs: number }
 export interface PortalExtras { files: { id: number; filename: string; size: number; created_at: string }[]; updates: { id: number; author: string; text: string; created_at: string }[] }

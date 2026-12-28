@@ -6,11 +6,13 @@ import path from "node:path";
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pt-"));
 Object.assign(process.env, { DB_PATH: path.join(dir, "t.db"), RESEND_API_KEY: "test", BASE_URL: "https://portal.test", CUSTOMER_HOST: "customer.test", CONTRACTOR_HOST: "contractor.test", TRUST_PROXY: "1",
-  SQUARE_APPLICATION_ID: "sandbox-app", SQUARE_LOCATION_ID: "loc", SQUARE_ACCESS_TOKEN: "tok", SQUARE_ENVIRONMENT: "sandbox" });
+  SQUARE_APPLICATION_ID: "sandbox-app", SQUARE_LOCATION_ID: "loc", SQUARE_ACCESS_TOKEN: "tok", SQUARE_ENVIRONMENT: "sandbox", GOOGLE_CLIENT_ID: "gid.apps", GOOGLE_CLIENT_SECRET: "gsecret", NOTIFY_TO: "boss@test.test" });
 const real = globalThis.fetch;
-let emails = [];
+let emails = [], google = {};
 globalThis.fetch = async (u, o) => {
   if (String(u).includes("resend")) { emails.push(JSON.parse(o.body)); return Response.json({ id: "em" }); }
+  if (String(u) === "https://oauth2.googleapis.com/token") return String(o.body).includes("code=good") ? Response.json({ id_token: "idt" }) : Response.json({ error: "invalid_grant" }, { status: 400 });
+  if (String(u).startsWith("https://oauth2.googleapis.com/tokeninfo")) return Response.json(google);
   return real(u, o);
 };
 
@@ -26,10 +28,11 @@ after(() => { server.close(); fs.rmSync(dir, { recursive: true, force: true }); 
 
 // A tiny client that keeps its own cookie, like one browser.
 function browser(ip) {
-  let jar = "";
+  const jar = new Map();
   return async (method, url, body, type = "application/json") => {
-    const r = await real(base + url, { method, headers: { "Content-Type": type, "X-Forwarded-For": ip, ...(jar ? { Cookie: jar } : {}) }, body: method === "GET" ? undefined : type === "application/json" ? JSON.stringify(body ?? {}) : body });
-    const set = r.headers.get("set-cookie"); if (set) jar = set.split(";")[0];
+    const cookie = [...jar].map(([k, v]) => `${k}=${v}`).join("; ");
+    const r = await real(base + url, { method, redirect: "manual", headers: { "Content-Type": type, "X-Forwarded-For": ip, ...(cookie ? { Cookie: cookie } : {}) }, body: method === "GET" ? undefined : type === "application/json" ? JSON.stringify(body ?? {}) : body });
+    for (const c of r.headers.getSetCookie()) { const [kv, ...rest] = c.split(";"), i = kv.indexOf("="); if (/Max-Age=0/i.test(rest.join(";"))) jar.delete(kv.slice(0, i)); else jar.set(kv.slice(0, i), kv.slice(i + 1)); }
     return r;
   };
 }
@@ -139,4 +142,45 @@ test("each portal host serves only its own page and API", async () => {
   assert.equal((await get("customer.test", "/api/board")).status, 404);
   assert.equal((await get("customer.test", "/api/p/contractor/home")).status, 404);
   assert.match(await (await get("contractor.test", "/")).text(), /data-role="contractor"/);
+});
+
+test("a contractor signs up, waits for approval, and only then can be given work", async () => {
+  const k = browser("10.0.1.1"); emails = [];
+  const { challenge } = await (await k("POST", "/api/p/contractor/signup", { name: "New Trade Ltd", phone: "07700 900456", email: "new@trade.test", trade: "Plumber" })).json();
+  assert.ok(emails.some((e) => /New contractor sign-up/.test(e.subject)), "you're alerted");
+  assert.equal((await k("POST", "/api/p/contractor/verify", { challenge, code: codeFor("new@trade.test") })).status, 200);
+  const home = await (await k("GET", "/api/p/contractor/home")).json();
+  assert.equal(home.pending, true); assert.equal(home.jobs.length, 0);
+  const id = db.prepare("SELECT id FROM portal_accounts WHERE email = 'new@trade.test'").get().id;
+  assert.equal(portals.account(id).approved, 0);
+  portals.approveContractor(id);
+  db.prepare("UPDATE jobs SET contractor_id = ? WHERE title = 'Someone else'").run(id);
+  const after = await (await k("GET", "/api/p/contractor/home")).json();
+  assert.equal(after.pending, undefined); assert.equal(after.jobs.length, 1);
+});
+
+test("signing up with an email that already has an account changes nothing", async () => {
+  const k = browser("10.0.1.2");
+  assert.equal((await k("POST", "/api/p/contractor/signup", { name: "Impostor", phone: "07700 900999", email: "sam@trade.test" })).status, 200);
+  assert.equal(portals.account(portals.contractors().find((c) => c.email === "sam@trade.test").id).name, "Sam Fixer");
+});
+
+test("Google sign-in: checks the state, makes a pending contractor, and signs them in", async () => {
+  const k = browser("10.0.1.3");
+  const start = await k("GET", "/api/p/contractor/google");
+  assert.equal(start.status, 302);
+  const to = new URL(start.headers.get("location"));
+  assert.equal(to.host, "accounts.google.com");
+  const state = to.searchParams.get("state");
+  // A callback with someone else's state is refused.
+  const bad = browser("10.0.1.4");
+  assert.match((await bad("GET", `/api/p/contractor/google/callback?code=good&state=${state}`)).headers.get("location"), /signin=failed/);
+  google = { aud: "other-app", iss: "https://accounts.google.com", email: "g@trade.test", email_verified: "true", name: "Gee Builder" };
+  assert.match((await k("GET", `/api/p/contractor/google/callback?code=good&state=${state}`)).headers.get("location"), /signin=failed/, "a token for another app is refused");
+  const st2 = new URL((await k("GET", "/api/p/contractor/google")).headers.get("location")).searchParams.get("state");
+  google = { aud: "gid.apps", iss: "https://accounts.google.com", email: "G@Trade.test", email_verified: "true", name: "Gee Builder" };
+  const back = await k("GET", `/api/p/contractor/google/callback?code=good&state=${st2}`);
+  assert.equal(back.headers.get("location"), "/contractor");
+  const home = await (await k("GET", "/api/p/contractor/home")).json();
+  assert.equal(home.pending, true); assert.equal(home.me.email, "g@trade.test");
 });

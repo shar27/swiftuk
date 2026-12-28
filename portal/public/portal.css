@@ -22,3 +22,5 @@ ul.plain{list-style:none;padding:0;margin:.4rem 0}ul.plain li{padding:.3rem 0;bo
 #card-container{margin-top:.8rem;min-height:90px}
 label.check{font-weight:400;margin:0;display:flex;align-items:center;gap:.5rem}label.check input{width:auto}
 hr.sep{border:0;border-top:1px solid #eef0ee;margin:1.2rem 0 .4rem}
+.btn.google{display:block;text-align:center;background:#fff;color:#1b2421;border:1.5px solid #c9d0cc}
+.or{text-align:center;color:#5b6661;margin:.6rem 0 0}

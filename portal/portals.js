@@ -54,6 +54,10 @@ CREATE INDEX IF NOT EXISTS idx_job_updates ON job_updates(job_id);
 CREATE INDEX IF NOT EXISTS idx_job_files ON job_files(job_id);
 `);
 
+// Contractors who sign themselves up wait for approval; those the admin adds (and everyone before this column) are approved.
+if (!cols("portal_accounts").includes("approved")) db.exec("ALTER TABLE portal_accounts ADD COLUMN approved INTEGER NOT NULL DEFAULT 1");
+if (!cols("portal_accounts").includes("trade")) db.exec("ALTER TABLE portal_accounts ADD COLUMN trade TEXT NOT NULL DEFAULT ''");
+
 export const ROLES = ["customer", "contractor"];
 const SESSION_MS = 30 * 24 * 3600 * 1000, OTP_MS = 10 * 60_000, OTP_TRIES = 5;
 const sha = (v) => crypto.createHash("sha256").update(v).digest("hex");
@@ -70,10 +74,10 @@ export const portalUrl = (role) => {
 };
 
 /* ---------- accounts ---------- */
-export const account = (id) => db.prepare("SELECT id, role, email, name, phone FROM portal_accounts WHERE id = ?").get(id);
-export const contractors = () => db.prepare(`SELECT a.id, a.email, a.name, a.phone, a.created_at,
+export const account = (id) => db.prepare("SELECT id, role, email, name, phone, approved FROM portal_accounts WHERE id = ?").get(id);
+export const contractors = () => db.prepare(`SELECT a.id, a.email, a.name, a.phone, a.trade, a.approved, a.created_at,
   (SELECT COUNT(*) FROM jobs j WHERE j.contractor_id = a.id AND j.status != 'done') AS open_jobs
-  FROM portal_accounts a WHERE role = 'contractor' ORDER BY a.name, a.email`).all().map((r) => ({ ...r }));
+  FROM portal_accounts a WHERE role = 'contractor' ORDER BY a.approved, a.name, a.email`).all().map((r) => ({ ...r }));
 export function addContractor(b, fail) {
   const email = norm(b.email), name = one(b.name, 100), phone = one(b.phone, 40);
   if (!EMAIL.test(email)) fail("Enter the contractor's email address");
@@ -81,6 +85,58 @@ export function addContractor(b, fail) {
   if (db.prepare("SELECT 1 FROM portal_accounts WHERE role = 'contractor' AND email = ?").get(email)) fail("That contractor already has an account");
   return account(Number(db.prepare("INSERT INTO portal_accounts (role, email, name, phone) VALUES ('contractor',?,?,?)").run(email, name, phone).lastInsertRowid));
 }
+export const approveContractor = (id) => db.prepare("UPDATE portal_accounts SET approved = 1 WHERE id = ? AND role = 'contractor'").run(id).changes > 0;
+
+/** A contractor signs themselves up. They can sign in straight away but see no jobs until approved.
+ *  Answers exactly like a sign-in, so it never reveals whether the email already has an account. */
+export async function signUpContractor(b, fail) {
+  const email = norm(b.email), name = one(b.name, 100), phone = one(b.phone, 40), trade = one(b.trade, 100);
+  if (!EMAIL.test(email)) fail("Enter a valid email address");
+  if (name.length < 2) fail("Enter your name or business name");
+  if (phone.replace(/\D/g, "").length < 7) fail("Enter a phone number we can reach you on");
+  const r = db.prepare("INSERT INTO portal_accounts (role, email, name, phone, trade, approved) VALUES ('contractor',?,?,?,?,0) ON CONFLICT(role, email) DO NOTHING").run(email, name, phone, trade);
+  if (r.changes) notifySignup(account(Number(r.lastInsertRowid)), trade);
+  return startLogin("contractor", email, fail);
+}
+function notifySignup(a, trade = "") {
+  notify("contractor_signup", { id: 0, title: a.name || a.email, name: a.name, email: a.email, phone: a.phone, service: trade });
+}
+
+/* ---------- Google sign-in (optional: GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET) ---------- */
+export const googleEnabled = () => !!(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET);
+export const googleAuthUrl = (redirectUri, state) => "https://accounts.google.com/o/oauth2/v2/auth?" + new URLSearchParams({
+  client_id: process.env.GOOGLE_CLIENT_ID, redirect_uri: redirectUri, response_type: "code", scope: "openid email profile", state, prompt: "select_account" });
+/** Swap Google's code for the person's verified email, then sign them in (making the account if new). Returns a session token. */
+export async function googleLogin(role, code, redirectUri, fail) {
+  if (!ROLES.includes(role) || !googleEnabled()) fail("Not found", 404);
+  let info;
+  try {
+    const t = await fetch("https://oauth2.googleapis.com/token", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, signal: AbortSignal.timeout(15000),
+      body: new URLSearchParams({ code: String(code || ""), client_id: process.env.GOOGLE_CLIENT_ID, client_secret: process.env.GOOGLE_CLIENT_SECRET, redirect_uri: redirectUri, grant_type: "authorization_code" }) });
+    const tok = await t.json();
+    if (!t.ok || !tok.id_token) throw new Error(tok.error || `HTTP ${t.status}`);
+    // Google checks the token's signature and expiry for us; we check it was issued to this app.
+    const v = await fetch(`https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(tok.id_token)}`, { signal: AbortSignal.timeout(15000) });
+    info = await v.json();
+    if (!v.ok || info.aud !== process.env.GOOGLE_CLIENT_ID || !["accounts.google.com", "https://accounts.google.com"].includes(info.iss)) throw new Error("token not valid for this app");
+  } catch (e) { console.error("google sign-in:", e.message); fail("Google sign-in didn't work. Please try again, or use your email.", 502); }
+  if (info.email_verified !== "true" && info.email_verified !== true) fail("Your Google email address isn't verified", 401);
+  const email = norm(info.email);
+  if (!EMAIL.test(email)) fail("Google didn't give us an email address", 401);
+  let a = db.prepare("SELECT id FROM portal_accounts WHERE role = ? AND email = ?").get(role, email);
+  if (!a) {
+    const id = Number(db.prepare("INSERT INTO portal_accounts (role, email, name, approved) VALUES (?,?,?,?)").run(role, email, one(info.name, 100), role === "contractor" ? 0 : 1).lastInsertRowid);
+    a = { id };
+    if (role === "contractor") notifySignup(account(id));
+  }
+  return newSession(a.id);
+}
+function newSession(accountId) {
+  const token = crypto.randomBytes(32).toString("base64url");
+  db.prepare("INSERT INTO portal_sessions (token_hash, account_id, expires_at) VALUES (?,?,?)").run(sha(token), accountId, Date.now() + SESSION_MS);
+  return token;
+}
+
 export function removeContractor(id) {
   db.prepare("UPDATE jobs SET contractor_id = NULL WHERE contractor_id = ?").run(id);
   return db.prepare("DELETE FROM portal_accounts WHERE id = ? AND role = 'contractor'").run(id).changes > 0;
@@ -122,11 +178,9 @@ export function verifyLogin(role, challenge, code, fail) {
     fail("That code is wrong. Check the email and try again.", 401);
   }
   db.prepare("DELETE FROM portal_challenges WHERE id = ?").run(c.id);
-  const token = crypto.randomBytes(32).toString("base64url");
-  db.prepare("INSERT INTO portal_sessions (token_hash, account_id, expires_at) VALUES (?,?,?)").run(sha(token), c.account_id, Date.now() + SESSION_MS);
-  return token;
+  return newSession(c.account_id);
 }
-export const sessionAccount = (token, role) => token ? db.prepare(`SELECT a.id, a.role, a.email, a.name, a.phone FROM portal_sessions s JOIN portal_accounts a ON a.id = s.account_id
+export const sessionAccount = (token, role) => token ? db.prepare(`SELECT a.id, a.role, a.email, a.name, a.phone, a.approved FROM portal_sessions s JOIN portal_accounts a ON a.id = s.account_id
   WHERE s.token_hash = ? AND s.expires_at > ? AND a.role = ?`).get(sha(token), Date.now(), role) : null;
 export const logout = (token) => token && db.prepare("DELETE FROM portal_sessions WHERE token_hash = ?").run(sha(token));
 
@@ -153,7 +207,7 @@ export function customerHome(a) {
   try { bookings = db.prepare("SELECT id, status, address, postcode, frequency, first_date, visits, token FROM bookings WHERE email = ? COLLATE NOCASE AND status != 'pending' ORDER BY id DESC").all(a.email).map((r) => ({ ...r })); } catch { /* bookings table not created */ }
   return { me: { email: a.email, name: a.name }, jobs, invoices, bookings, owed_pence: invoices.filter((i) => i.state !== "void").reduce((n, i) => n + Math.max(0, i.balance_pence), 0) };
 }
-export const contractorHome = (a) => ({ me: { email: a.email, name: a.name },
+export const contractorHome = (a) => !a.approved ? { me: { email: a.email, name: a.name }, pending: true, jobs: [] } : ({ me: { email: a.email, name: a.name },
   jobs: db.prepare("SELECT * FROM jobs WHERE contractor_id = ? ORDER BY (status = 'done'), due_date = '', due_date, id").all(a.id).map((j) => jobView(j, { forContractor: true })) });
 
 /** A file the signed-in person may download: their own job's (customer, by email) or an assigned job's (contractor). */
@@ -169,6 +223,7 @@ export const jobFiles = filesOf;
 
 /* ---------- contractor actions ---------- */
 function assigned(a, jobId, fail) {
+  if (!a.approved) fail("Your account is waiting for approval", 403);
   const j = db.prepare("SELECT * FROM jobs WHERE id = ? AND contractor_id = ?").get(jobId, a.id);
   if (!j) fail("Job not found", 404);
   return j;

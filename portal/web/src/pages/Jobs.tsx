@@ -91,7 +91,7 @@ export default function JobsPage() {
             <Icon name="search" />
             <input type="search" placeholder="Search jobs…" aria-label="Search jobs" value={filter} onChange={(e) => setFilter(e.target.value)} />
           </label>
-          <button className="btn" onClick={() => setPeople(true)}>Contractors</button>
+          <button className="btn" onClick={() => setPeople(true)}>Contractors{crew.some((c) => !c.approved) ? ` (${crew.filter((c) => !c.approved).length} to approve)` : ""}</button>
           <button className="btn primary" onClick={() => setOpen("new")}><Icon name="plus" />New job</button>
         </>
       }
@@ -165,9 +165,10 @@ function ContractorsDialog({ crew, reload, onClose }: { crew: Contractor[]; relo
           {urls && <p className="sub">Contractors sign in at {urls.contractor}. Customers sign in at {urls.customer} with the email on their job.</p>}
           <div className="sec">
             {crew.length ? crew.map((c) => (
-              <div key={c.id} className="task"><span>{c.name} · {c.email}{c.phone ? ` · ${c.phone}` : ""}</span><small>{c.open_jobs} open</small>
+              <div key={c.id} className="task"><span>{c.name || "(no name)"} · {c.email}{c.phone ? ` · ${c.phone}` : ""}{c.trade ? ` · ${c.trade}` : ""}</span>
+                {c.approved ? <small>{c.open_jobs} open</small> : <button type="button" className="btn" onClick={guard(async () => { await api("POST", `/api/portal/contractors/${c.id}/approve`); await reload(); toast(`${c.name || c.email} approved`); })}>Approve</button>}
                 <button type="button" title="Remove" aria-label={"Remove " + c.name} onClick={guard(async () => {
-                  if (!(await confirm({ title: `Remove ${c.name}?`, message: "They can no longer sign in, and their jobs become unassigned.", action: "Remove" }))) return;
+                  if (!(await confirm({ title: `Remove ${c.name || c.email}?`, message: c.approved ? "They can no longer sign in, and their jobs become unassigned." : "This turns down their sign-up. They could sign up again.", action: "Remove" }))) return;
                   await api("DELETE", `/api/portal/contractors/${c.id}`); await reload();
                 })}>×</button></div>
             )) : <div className="empty"><b>No contractors yet</b>Add one below.</div>}
@@ -270,7 +271,7 @@ function JobDialog({ board, crew, jobId, reload, onClose }: { board: Board; crew
               <select id="f-priority" value={f.priority} onChange={set("priority")}>{[["low", "Low"], ["normal", "Normal"], ["high", "High"], ["urgent", "Urgent"]].map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select></div>
             <div><label htmlFor="f-due_date">Due date</label><input id="f-due_date" type="date" value={f.due_date ?? ""} onChange={set("due_date")} /></div>
             <div><label htmlFor="f-contractor">Contractor</label>
-              <select id="f-contractor" value={f.contractor} onChange={set("contractor")}><option value="">Not assigned</option>{crew.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></div>
+              <select id="f-contractor" value={f.contractor} onChange={set("contractor")}><option value="">Not assigned</option>{crew.filter((c) => c.approved || String(c.id) === f.contractor).map((c) => <option key={c.id} value={c.id}>{c.name || c.email}</option>)}</select></div>
             <div><label htmlFor="f-price">Price to invoice (£)</label><input id="f-price" inputMode="decimal" value={f.price} onChange={set("price")} placeholder="Invoiced when the report is uploaded" maxLength={12} /></div>
             <div className="full"><label htmlFor="f-description">Notes</label><textarea id="f-description" value={f.description} onChange={set("description")} maxLength={4000} rows={4} /></div>
           </div>
