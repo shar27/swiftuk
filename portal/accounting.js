@@ -217,6 +217,17 @@ export function recordPayment(id, b, fail) {
 }
 
 /* ---------- emailing / public view ---------- */
+/** Every attempt to email each invoice, newest first, by invoice number. Read from the email log, so it covers past sends. */
+export function emailLog() {
+  const out = new Map();
+  for (const r of db.prepare("SELECT kind, to_addr, subject, status, detail, created_at FROM emails WHERE kind IN ('invoice','invoice_report') ORDER BY id DESC").all()) {
+    const number = /^Invoice (.+?) (?:from|and inspection report from) /.exec(r.subject)?.[1];
+    if (!number) continue;
+    if (!out.has(number)) out.set(number, []);
+    out.get(number).push({ at: r.created_at, to: r.to_addr, status: r.status, error: r.status === "sent" ? "" : r.detail, withReport: r.kind === "invoice_report" });
+  }
+  return out;
+}
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const fmtDate = (iso) => (iso ? new Date(iso + "T00:00:00Z").toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }) : "");
 export const invoiceUrl = (inv, base) => `${base || ""}/i/${inv.token}`;

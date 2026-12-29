@@ -14,7 +14,9 @@ export interface Invoice {
   customer_name: string; customer_email: string; customer_address: string; issue_date: string; due_date: string; notes: string;
   vat_rate: number; net_pence: number; vat_pence: number; total_pence: number; paid_pence: number; balance_pence: number;
   lines: InvoiceLine[]; payments?: { date: string; amount_pence: number }[];
+  emails?: EmailAttempt[]; last_email?: EmailAttempt | null;
 }
+export interface EmailAttempt { at: string; to: string; status: "sent" | "failed" | "skipped"; error: string; withReport: boolean }
 export interface Category { id: string; label: string; kind: "income" | "expense" | "other" }
 export interface Transaction { id: number; date: string; description: string; amount_pence: number; category: string | null; vat_pence: number; invoice_id: number | null; source?: string }
 export interface BankStatus {

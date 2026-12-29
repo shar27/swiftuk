@@ -14,7 +14,7 @@ export function InvoiceTable({ list, dialogs }: { list: Invoice[]; dialogs: Dial
     <div className="tablewrap">
       <table>
         <thead>
-          <tr>{["Number", "Customer", "Date", "Due", "Total", "Balance", "Status"].map((t, i) => <th key={t} scope="col" className={i >= 4 && i < 6 ? "n" : ""}>{t}</th>)}</tr>
+          <tr>{["Number", "Customer", "Date", "Due", "Total", "Balance", "Status", "Last emailed"].map((t, i) => <th key={t} scope="col" className={i >= 4 && i < 6 ? "n" : ""}>{t}</th>)}</tr>
         </thead>
         <tbody>
           {list.map((i) => (
@@ -26,6 +26,7 @@ export function InvoiceTable({ list, dialogs }: { list: Invoice[]; dialogs: Dial
               <td className="n">{money(i.total_pence)}</td>
               <td className="n">{i.status === "issued" ? money(i.balance_pence) : ""}</td>
               <td><StateChip state={i.state} /></td>
+              <td>{i.last_email ? (i.last_email.status === "sent" ? fmtDate(i.last_email.at.slice(0, 10)) : <span className="chip late">Not sent</span>) : "–"}</td>
             </tr>
           ))}
         </tbody>

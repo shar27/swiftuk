@@ -212,5 +212,9 @@ test("an invoice and its report go out as two PDFs, copied to the client's accou
     assert.ok(r.email.ok);
   } finally { globalThis.fetch = realFetch; process.env.RESEND_API_KEY = ""; }
   assert.deepEqual([sent.to, sent.cc], [["jo@client.example"], ["invoices@client.example"]]);
+  const full = (await (await json("GET", `/api/acc/invoices/${inv.id}`)).json()).invoice;
+  assert.equal(full.emails.length, 1); assert.equal(full.emails[0].status, "sent"); assert.ok(full.emails[0].withReport && full.emails[0].to.includes("invoices@client.example"));
+  const listed = (await (await json("GET", "/api/acc/invoices")).json()).invoices.find((i) => i.id === inv.id);
+  assert.equal(listed.last_email.status, "sent");
   assert.equal(sent.attachments.length, 2); assert.ok(sent.attachments.every((a) => a.filename.endsWith(".pdf") && a.content.startsWith("JVBER")));
 });

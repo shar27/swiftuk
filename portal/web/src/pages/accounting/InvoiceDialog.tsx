@@ -143,7 +143,7 @@ function InvoiceEdit({ acc, inv, setInv, onClose }: { acc: AccountingData; inv: 
 
 type Pack = { to: string; cc: string; reportId: number | null; reports: { id: number; address: string; iteration: number; date_text: string }[] };
 
-function SendWithReport({ inv }: { inv: Invoice }) {
+function SendWithReport({ inv, onSent }: { inv: Invoice; onSent: () => Promise<void> }) {
   const { toast, guard } = useToast();
   const confirm = useConfirm();
   const [p, setP] = useState<Pack | null>(null);
@@ -157,6 +157,7 @@ function SendWithReport({ inv }: { inv: Invoice }) {
     try {
       const r = await api<{ email: { ok: boolean; detail?: string } }>("POST", `/api/acc/invoices/${inv.id}/pack`, { to: p.to, cc: p.cc, reportId: p.reportId });
       if (r.email.ok) toast("Invoice and report sent"); else toast(`Not sent: ${r.email.detail}`, true);
+      await onSent();
     } finally { setSending(false); }
   });
   return (
@@ -213,7 +214,22 @@ function InvoiceView({ inv, setInv }: { inv: Invoice; setInv: (i: Invoice) => vo
         <div className="tot">Balance <b>{money(inv.balance_pence)}</b></div>
       </div>
       {pays.length > 0 && <div><h3>Payments</h3><ul className="plain">{pays.map((p, i) => <li key={i}>{`${fmtDate(p.date)}: ${money(p.amount_pence)}`}</li>)}</ul></div>}
-      {inv.status === "issued" && <SendWithReport key={inv.id} inv={inv} />}
+      {inv.status === "issued" && <SendWithReport key={inv.id} inv={inv} onSent={async () => setInv((await api<{ invoice: Invoice }>("GET", `/api/acc/invoices/${inv.id}`)).invoice)} />}
+      {inv.status !== "draft" && (
+        <div>
+          <h3>Email history</h3>
+          {inv.emails?.length ? (
+            <ul className="plain">
+              {inv.emails.map((e, i) => (
+                <li key={i}>
+                  <b>{e.status === "sent" ? "Sent" : "Not sent"}</b>{` ${new Date(e.at.replace(" ", "T") + "Z").toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })} to ${e.to}, ${e.withReport ? "invoice and report attached" : "invoice link only"}`}
+                  {e.error ? `. ${e.error}` : ""}
+                </li>
+              ))}
+            </ul>
+          ) : <p className="sub">Not emailed from the portal yet.</p>}
+        </div>
+      )}
       {inv.status === "issued" && inv.balance_pence > 0 && (
         <div className="card">
           <h3>Record a payment</h3>

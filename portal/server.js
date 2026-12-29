@@ -239,13 +239,16 @@ const baseUrl = () => (process.env.BASE_URL || "").replace(/\/+$/, "");
 const q = (url, k) => new URL(url, "http://x").searchParams.get(k) || "";
 const rangeOf = (req) => ({ from: q(req.url, "from"), to: q(req.url, "to") });
 const idOf = (m) => Number(m[1]);
-const invoiceFull = (inv) => ({ ...inv, payments: acc.paymentsOf(inv.id), link: acc.invoiceUrl(inv, baseUrl()) });
+const invoiceFull = (inv) => ({ ...inv, payments: acc.paymentsOf(inv.id), emails: acc.emailLog().get(inv.number) || [], link: acc.invoiceUrl(inv, baseUrl()) });
 const download = (res, name, text) => { res.writeHead(200, { "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": `attachment; filename="${name}"`, "Cache-Control": "no-store" }); res.end(text); };
 
 route("GET", "/api/acc/meta", (req, res) => json(res, 200, { categories: acc.CATEGORIES, settings: acc.getSettings() }));
 route("PUT", "/api/acc/settings", (req, res, _m, b) => json(res, 200, { settings: acc.saveSettings(b, fail) }));
 
-route("GET", "/api/acc/invoices", (req, res) => json(res, 200, { invoices: acc.listInvoices() }));
+route("GET", "/api/acc/invoices", (req, res) => {
+  const log = acc.emailLog();
+  json(res, 200, { invoices: acc.listInvoices().map((i) => ({ ...i, last_email: log.get(i.number)?.[0] || null })) });
+});
 route("GET", "/api/acc/invoices/(\\d+)", (req, res, m) => { const i = acc.loadInvoice(idOf(m)); if (!i) fail("Invoice not found", 404); json(res, 200, { invoice: invoiceFull(i) }); });
 route("POST", "/api/acc/invoices", (req, res, _m, b) => json(res, 201, { invoice: invoiceFull(acc.createInvoice(b, fail)) }));
 route("PATCH", "/api/acc/invoices/(\\d+)", (req, res, m, b) => json(res, 200, { invoice: invoiceFull(acc.updateInvoice(idOf(m), b, fail)) }));
