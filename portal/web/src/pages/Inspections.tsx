@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState, type DragEvent } from "react";
-import { Field, useConfirm } from "../components/Dialog";
+import { useCallback, useEffect, useRef, useState, type DragEvent } from "react";
+import { Dialog, DlgFrame, Field, useConfirm } from "../components/Dialog";
 import { Shell } from "../components/Shell";
 import { api, BASE, errMsg, fmtDate, upload } from "../lib";
 import { useToast } from "../toast";
@@ -155,6 +155,23 @@ function TemplateBox({ onSaved }: { onSaved: () => void }) {
   );
 }
 
+/* ---------- view ---------- */
+function Viewer({ report: r, onClose }: { report: InspectionReport; onClose: () => void }) {
+  const frame = useRef<HTMLIFrameElement>(null);
+  const [ready, setReady] = useState(false);
+  return (
+    <Dialog wide labelledBy="dlg-title" onClose={onClose}>
+      <DlgFrame title={`${r.address}, iteration ${r.iteration}`} onClose={onClose} footer={<>
+        <a className="btn" href={`${BASE}/api/inspections/${r.id}/download`} download={r.filename}>Download Word file</a>
+        <span className="grow" />
+        <button type="button" className="btn primary" disabled={!ready} onClick={() => frame.current?.contentWindow?.print()}>Print or save as PDF</button>
+      </>}>
+        <iframe ref={frame} title="Report preview" src={`${BASE}/api/inspections/${r.id}/view`} onLoad={() => setReady(true)} className="docview" />
+      </DlgFrame>
+    </Dialog>
+  );
+}
+
 /* ---------- history ---------- */
 type Details = { id: number; address: string; date_iso: string; iteration: number; client: { name: string; email: string; phone: string }; captions: string[] };
 
@@ -205,16 +222,18 @@ function History({ reports, reload }: { reports: InspectionReport[] | null; relo
   const { guard } = useToast();
   const confirm = useConfirm();
   const [editing, setEditing] = useState<Details | null>(null);
+  const [viewing, setViewing] = useState<InspectionReport | null>(null);
   if (!reports) return null;
   if (!reports.length) return <div className="empty"><b>No reports yet</b>Upload a PDF above to create the first one.</div>;
   return (
     <>
+    {viewing && <Viewer report={viewing} onClose={() => setViewing(null)} />}
     {editing && <Editor key={editing.id} initial={editing} onClose={() => setEditing(null)} onSaved={async () => { setEditing(null); await reload(); }} />}
     <div className="tablewrap">
       <table>
         <thead>
           <tr>
-            {["Property", "Iteration", "Date", "Created", "", "", ""].map((t, i) => (
+            {["Property", "Iteration", "Date", "Created", "", "", "", ""].map((t, i) => (
               <th key={i} scope="col" className={i === 1 ? "n" : ""}>{t || <span className="sr">Actions</span>}</th>
             ))}
           </tr>
@@ -226,6 +245,7 @@ function History({ reports, reload }: { reports: InspectionReport[] | null; relo
               <td className="n">{r.iteration}</td>
               <td>{r.date_text}</td>
               <td>{fmtDate(r.created_at.slice(0, 10)) + (r.source === "imported" ? " (uploaded)" : "")}</td>
+              <td><button className="btn primary" type="button" onClick={() => setViewing(r)}>View</button></td>
               <td><button className="btn" type="button" onClick={guard(async () => setEditing((await api<{ report: Details }>("GET", `/api/inspections/${r.id}`)).report))}>Edit</button></td>
               <td><a className="btn" href={`${BASE}/api/inspections/${r.id}/download`} download={r.filename}>Download</a></td>
               <td>

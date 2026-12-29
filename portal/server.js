@@ -361,6 +361,12 @@ route("GET", "/api/inspections", (req, res) => json(res, 200, { reports: insp.li
 route("DELETE", "/api/inspections/(\\d+)", (req, res, m) => { if (!insp.deleteReport(Number(m[1]))) fail("Report not found", 404); json(res, 200, { ok: true }); });
 route("GET", "/api/inspections/(\\d+)", (req, res, m) => json(res, 200, { report: insp.reportDetails(Number(m[1]), fail) }));
 route("PATCH", "/api/inspections/(\\d+)", (req, res, m, b) => json(res, 200, { report: insp.updateReport(Number(m[1]), b || {}, fail) }));
+route("GET", "/api/inspections/(\\d+)/view", (req, res, m) => {
+  const html = insp.viewReport(Number(m[1])); if (html == null) fail("Report not found", 404);
+  // Shown in a frame on our own reports page. No scripts at all; only its own styles and embedded pictures.
+  res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; img-src data:; frame-ancestors 'self'; base-uri 'none'; form-action 'none'", "Cache-Control": "no-store" });
+  res.end(html);
+});
 route("GET", "/api/inspections/(\\d+)/download", (req, res, m) => {
   const f = insp.getReportFile(Number(m[1])); if (!f) fail("Report not found", 404);
   res.writeHead(200, { "Content-Type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "Content-Disposition": `attachment; filename="${f.filename.replace(/[^\w .-]/g, "_")}"`, "Cache-Control": "no-store" });

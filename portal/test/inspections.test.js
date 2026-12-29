@@ -176,3 +176,12 @@ test("a new report builds from the stored layout, with and without a new address
   const moved = readReportDocx(buildReport(tpl, photos, { dateText: "20/12/26", iteration: 1, address: "5 TEST ROAD, ST1 1AA", client }));
   assert.equal(moved.address, "5 TEST ROAD, ST1 1AA");
 });
+
+test("a report can be viewed in the browser, signed in only", { skip: !tplFile && "no stored template present" }, async () => {
+  const rep = await (await up("/api/inspections/template", fs.readFileSync(path.join(tplDir, tplFile)), DOCX)).json();
+  assert.equal((await raw("GET", `/api/inspections/${rep.id}/view`)).status, 401);
+  const res = await raw("GET", `/api/inspections/${rep.id}/view`, undefined, { Cookie: cookie }), html = await res.text();
+  assert.equal(res.status, 200); assert.match(res.headers.get("content-security-policy"), /default-src 'none'.*frame-ancestors 'self'/);
+  assert.equal(html.match(/data:image\/jpeg;base64,/g).length, 20);
+  assert.ok(html.includes("data:image/png") && html.includes("WATER") && html.includes("Inspection Findings") && !html.includes("<script"));
+});

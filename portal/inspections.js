@@ -4,6 +4,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { reportHtml } from "./report-view.js";
 import { db, moveJob } from "./db.js";
 import { readInspectionPdf } from "./pdf-extract.js";
 import { readReportDocx, buildReport, editReport, downloadCopy, fileNameFor } from "./report-docx.js";
@@ -112,6 +113,11 @@ export const listReports = () => db.prepare(`SELECT ${COLS} FROM inspection_repo
 export function getReportFile(id) {
   const f = db.prepare("SELECT filename, data FROM inspection_reports WHERE id = ?").get(id);
   return f && { filename: f.filename, data: downloadCopy(f.data) };
+}
+
+export function viewReport(id) {
+  const f = getReportFile(id);
+  return f && reportHtml(f.data, f.filename);
 }
 
 /** What the edit screen shows. */
