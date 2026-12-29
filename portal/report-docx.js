@@ -207,6 +207,7 @@ export function buildReport(templateBuf, photos, { dateText, iteration, address,
   doc = setCellText(doc, "Iteration:", String(iteration));
   doc = setCellText(doc, "Date:", dateText);
 
+  const newAddress = String(address || "").trim();
   ({ doc, rels } = setDetails(zip, doc, rels, { address, client }));
   zip.set("word/_rels/document.xml.rels", Buffer.from(rels, "utf8"));
   zip.set("word/document.xml", Buffer.from(doc, "utf8"));

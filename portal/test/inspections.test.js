@@ -166,3 +166,13 @@ test("downloads use plain pictures, and a stored report can be edited", { skip: 
   assert.ok(xml.includes("Reading &lt;1&gt; &amp; checked"));
   assert.throws(() => readReportDocx(copy), /downloaded from this portal/);
 });
+
+test("a new report builds from the stored layout, with and without a new address", { skip: !tplFile && "no stored template present" }, () => {
+  const tpl = fs.readFileSync(path.join(tplDir, tplFile)), info = readReportDocx(tpl), parts = readZip(tpl);
+  const photos = info.slots.map((_s, i) => ({ jpeg: parts.get(`word/media/report_photo_${i + 1}.jpeg`) }));
+  const client = { name: "Jo Example", email: "jo@example.org", phone: "01234 567890" };
+  const same = readReportDocx(buildReport(tpl, photos, { dateText: "20/12/26", iteration: 40, client }));
+  assert.equal(same.address, info.address); assert.deepEqual(same.client, client);
+  const moved = readReportDocx(buildReport(tpl, photos, { dateText: "20/12/26", iteration: 1, address: "5 TEST ROAD, ST1 1AA", client }));
+  assert.equal(moved.address, "5 TEST ROAD, ST1 1AA");
+});
