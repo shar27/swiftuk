@@ -102,12 +102,12 @@ function Review({ scan: s, file, readPdf, onDone, onReset }: { scan: Scan; file:
       {!s.hasTemplate ? <TemplateBox onSaved={() => readPdf(file)} /> : (
         <div>
           <p>
-            {same ? `Based on your last report for this address: iteration ${same.iteration}. Everything stays the same except the photos, the date and the iteration number.`
+            {same ? `Based on your last report for this address: iteration ${same.iteration}. The photos, date and iteration number change, plus any client details you edit below.`
               : address ? `New property. I’ll use the layout of your latest report (${lf?.address}, iteration ${lf?.iteration}) with this address, and start at iteration 1.`
               : "Enter the property address to continue."}
           </p>
           {newProperty && <div className="banner">Check the client details below. They are copied from your last report, so change them if this report is for a different client.</div>}
-          {newProperty && (
+          {!!address && (
             <div className="grid3">
               <Field id="c-name" label="Client name"><input id="c-name" value={client.name} onChange={(e) => setClient({ ...client, name: e.target.value })} /></Field>
               <Field id="c-email" label="Client email"><input id="c-email" type="email" value={client.email} onChange={(e) => setClient({ ...client, email: e.target.value })} /></Field>
@@ -156,17 +156,65 @@ function TemplateBox({ onSaved }: { onSaved: () => void }) {
 }
 
 /* ---------- history ---------- */
+type Details = { id: number; address: string; date_iso: string; iteration: number; client: { name: string; email: string; phone: string }; captions: string[] };
+
+function Editor({ initial, onClose, onSaved }: { initial: Details; onClose: () => void; onSaved: () => Promise<void> }) {
+  const { toast, guard } = useToast();
+  const [d, setD] = useState(initial);
+  const [saving, setSaving] = useState(false);
+  const who = (k: "name" | "email" | "phone", v: string) => setD({ ...d, client: { ...d.client, [k]: v } });
+  const save = guard(async () => {
+    setSaving(true);
+    try {
+      await api("PATCH", `/api/inspections/${d.id}`, d);
+      toast("Report saved. Download it again to get the changes.");
+      await onSaved();
+    } finally { setSaving(false); }
+  });
+  return (
+    <div className="card">
+      <h3>Edit report: {initial.address}</h3>
+      <div className="grid3">
+        <Field id="e-name" label="Client name"><input id="e-name" value={d.client.name} onChange={(e) => who("name", e.target.value)} /></Field>
+        <Field id="e-email" label="Client email"><input id="e-email" type="email" value={d.client.email} onChange={(e) => who("email", e.target.value)} /></Field>
+        <Field id="e-phone" label="Client phone"><input id="e-phone" type="tel" value={d.client.phone} onChange={(e) => who("phone", e.target.value)} /></Field>
+      </div>
+      <Field id="e-addr" label="Property address"><input id="e-addr" value={d.address} onChange={(e) => setD({ ...d, address: e.target.value })} /></Field>
+      <div className="grid3">
+        <Field id="e-date" label="Report date"><input id="e-date" type="date" value={d.date_iso} onChange={(e) => setD({ ...d, date_iso: e.target.value })} /></Field>
+        <Field id="e-iter" label="Iteration"><input id="e-iter" type="number" min={1} step={1} value={d.iteration || ""} onChange={(e) => setD({ ...d, iteration: Number(e.target.value) })} /></Field>
+      </div>
+      <h4>Headings and notes under each photo</h4>
+      <p className="hint">The first line is the heading. Add notes on new lines.</p>
+      <div className="grid2">
+        {d.captions.map((c, i) => (
+          <Field key={i} id={`e-cap-${i}`} label={`Photo ${i + 1}`}>
+            <textarea id={`e-cap-${i}`} rows={3} value={c} onChange={(e) => setD({ ...d, captions: d.captions.map((x, j) => (j === i ? e.target.value : x)) })} />
+          </Field>
+        ))}
+      </div>
+      <div className="foot">
+        <button className="btn primary" type="button" disabled={saving} onClick={save}>{saving ? "Saving…" : "Save changes"}</button>
+        <button className="btn" type="button" onClick={onClose}>Cancel</button>
+      </div>
+    </div>
+  );
+}
+
 function History({ reports, reload }: { reports: InspectionReport[] | null; reload: () => Promise<void> }) {
   const { guard } = useToast();
   const confirm = useConfirm();
+  const [editing, setEditing] = useState<Details | null>(null);
   if (!reports) return null;
   if (!reports.length) return <div className="empty"><b>No reports yet</b>Upload a PDF above to create the first one.</div>;
   return (
+    <>
+    {editing && <Editor key={editing.id} initial={editing} onClose={() => setEditing(null)} onSaved={async () => { setEditing(null); await reload(); }} />}
     <div className="tablewrap">
       <table>
         <thead>
           <tr>
-            {["Property", "Iteration", "Date", "Created", "", ""].map((t, i) => (
+            {["Property", "Iteration", "Date", "Created", "", "", ""].map((t, i) => (
               <th key={i} scope="col" className={i === 1 ? "n" : ""}>{t || <span className="sr">Actions</span>}</th>
             ))}
           </tr>
@@ -178,6 +226,7 @@ function History({ reports, reload }: { reports: InspectionReport[] | null; relo
               <td className="n">{r.iteration}</td>
               <td>{r.date_text}</td>
               <td>{fmtDate(r.created_at.slice(0, 10)) + (r.source === "imported" ? " (uploaded)" : "")}</td>
+              <td><button className="btn" type="button" onClick={guard(async () => setEditing((await api<{ report: Details }>("GET", `/api/inspections/${r.id}`)).report))}>Edit</button></td>
               <td><a className="btn" href={`${BASE}/api/inspections/${r.id}/download`} download={r.filename}>Download</a></td>
               <td>
                 <button className="x" aria-label={`Delete iteration ${r.iteration} for ${r.address}`} onClick={guard(async () => {
@@ -191,5 +240,6 @@ function History({ reports, reload }: { reports: InspectionReport[] | null; relo
         </tbody>
       </table>
     </div>
+    </>
   );
 }

@@ -28,9 +28,10 @@ function tableValue(doc, label) {
 
 export function readReportDocx(buf) {
   const { doc } = loadParts(buf);
+  if (doc.includes(COPY_MARK)) throw new Error("That is a copy downloaded from this portal. Edit the report here instead (Past reports, Edit).");
   const slots = photoDrawings(doc).map((c) => {
     const box = /<w:txbxContent>([\s\S]*?)<\/w:p>/.exec(c);
-    return { caption: box ? text(box[1] + "</w:p>").trim() : "" };
+    return { caption: box ? text(box[1] + "</w:p>").trim() : "", text: linesOf(c).filter(Boolean).join("\n") };
   });
   const address = tableValue(doc, "ADDRESS:")?.value || null, it = tableValue(doc, "Iteration:")?.value || "", date = tableValue(doc, "Date:")?.value || "";
   const client = { name: tableValue(doc, "NAME:")?.value || "", email: tableValue(doc, "EMAIL:")?.value || "", phone: tableValue(doc, "PHONE:")?.value || "" };   // the first NAME/EMAIL/PHONE boxes are the client's
@@ -48,6 +49,112 @@ function setCellText(doc, label, value) {
   });
   if (first) throw new Error(`The “${label}” box in the previous report is empty, so I can’t tell how it should look.`);
   return doc.replace(old, () => next);
+}
+
+/** Change the address (its box and the page header) and the client's details. Blank or missing values are left as they are. */
+function setDetails(zip, doc, rels, { address, client }) {
+  const oldAddress = tableValue(doc, "ADDRESS:")?.value || "", newAddress = String(address || "").trim();
+  if (newAddress && newAddress !== oldAddress) {
+    doc = setCellText(doc, "ADDRESS:", newAddress);
+    for (const k of [...zip.keys()]) if (/^word\/header\d+\.xml$/.test(k)) zip.set(k, Buffer.from(zip.get(k).toString("utf8").split(`>${esc(oldAddress)}<`).join(`>${esc(newAddress)}<`), "utf8"));
+    const left = [doc, ...[...zip.keys()].filter((k) => /^word\/(header|footer)\d+\.xml$/.test(k)).map((k) => zip.get(k).toString("utf8"))].some((x) => text(x.replace(FALLBACK, "")).toLowerCase().includes(oldAddress.toLowerCase()));
+    // A correction that only extends the old address ("5 High St" -> "5 High St, ST1 1AA") still contains it, which is fine.
+    if (left && !newAddress.toLowerCase().includes(oldAddress.toLowerCase())) throw new Error("The previous property’s address appears somewhere I can’t safely change, so I stopped rather than risk the wrong address on a report.");
+  }
+  // The client's own details (the first NAME / EMAIL / PHONE boxes).
+  for (const [label, value] of [["NAME:", client?.name], ["EMAIL:", client?.email], ["PHONE:", client?.phone]]) {
+    const v = String(value || "").trim(), cur = tableValue(doc, label);
+    if (!v || !cur || v === cur.value) continue;
+    if (label === "EMAIL:") { const rid = /r:id="(rId\w+)"/.exec(cur.cell.xml)?.[1]; if (rid) rels = rels.replace(new RegExp(`(<Relationship [^>]*Id="${rid}"[^>]*Target=")[^"]*(")`), (_m, a, b) => `${a}mailto:${esc(v)}${b}`); }   // keep the clickable link pointing at the new address
+    doc = setCellText(doc, label, v);
+  }
+  return { doc, rels };
+}
+
+/* ---------- headings and notes under each photo ---------- */
+const BOX = /(<w:txbxContent>)([\s\S]*?)(<\/w:txbxContent>)/;
+const PARA = /<w:p(?: [^>]*)?>[\s\S]*?<\/w:p>/g;
+const linesOf = (drawing) => (BOX.exec(drawing)?.[2].match(PARA) || []).map((p) => text(p).trim());
+
+function withLines(drawing, value) {
+  const lines = String(value).split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  return drawing.replace(BOX, (_m, open, inner, close) => {
+    const paras = inner.match(PARA) || [];
+    if (!paras.length) throw new Error("A photo heading in this report has an unexpected layout.");
+    const next = lines.map((line, i) => {          // each line keeps the styling of the line it replaces; extra lines copy the last one
+      const p = paras[Math.min(i, paras.length - 1)], run = /<w:r(?: [^>]*)?>(?:(?!<\/w:r>)[\s\S])*?<w:t[ >][\s\S]*?<\/w:r>/.exec(p)?.[0] || "<w:r><w:t></w:t></w:r>";
+      const rPr = /<w:rPr>[\s\S]*?<\/w:rPr>/.exec(run)?.[0] || "", pPr = /<w:pPr>[\s\S]*?<\/w:pPr>/.exec(p)?.[0] || "";
+      return `<w:p>${pPr}<w:r>${rPr}<w:t xml:space="preserve">${esc(line)}</w:t></w:r></w:p>`;
+    });
+    return open + (next.join("") || "<w:p/>") + close;
+  });
+}
+
+/** Edit a stored report in place: details, date, iteration and the text under each photo. Layout and photos are untouched. */
+export function editReport(buf, { address, client, dateText, iteration, captions }) {
+  let { zip, doc, rels } = loadParts(buf);
+  ({ doc, rels } = setDetails(zip, doc, rels, { address, client }));
+  doc = setCellText(doc, "Iteration:", String(iteration));
+  doc = setCellText(doc, "Date:", dateText);
+  if (captions) {
+    doc = doc.replace(BLOCK, (whole, inner) => inner.includes("<pic:pic") ? choiceOf(inner) : whole);
+    let k = 0;
+    doc = doc.replace(DRAWING, (d) => {
+      if (!d.includes("<pic:pic")) return d;
+      const v = captions[k++];
+      return v == null || v.trim() === linesOf(d).filter(Boolean).join("\n") ? d : withLines(d, v);
+    });
+  }
+  zip.set("word/_rels/document.xml.rels", Buffer.from(rels, "utf8"));
+  zip.set("word/document.xml", Buffer.from(doc, "utf8"));
+  return writeZip(zip);
+}
+
+/* ---------- the downloaded copy ---------- */
+// The stored layout bundles each photo and its heading into a floating group, which Google Docs, phone previews and other
+// viewers don't draw. The downloaded copy holds the same content as ordinary pictures in table rows, which they do.
+const PIC_URI = "http://schemas.openxmlformats.org/drawingml/2006/picture";
+const COPY_MARK = 'name="PortalPhoto';
+
+function topLevelParagraphs(doc) {                 // [start, end] of each paragraph that isn't inside another one (text boxes nest them)
+  const out = []; let depth = 0, start = 0;
+  for (const m of doc.matchAll(/<w:p(?=[ >/])[^>]*>|<\/w:p>/g)) {
+    if (m[0].startsWith("</")) { if (--depth === 0) out.push([start, m.index + m[0].length]); }
+    else if (!m[0].endsWith("/>")) { if (depth++ === 0) start = m.index; }
+  }
+  return out;
+}
+
+function row(drawing, n) {
+  const pic = /<pic:pic[\s>][\s\S]*?<\/pic:pic>/.exec(drawing)?.[0], size = pic && /<pic:spPr>[\s\S]*?<a:ext cx="(\d+)" cy="(\d+)"/.exec(pic);
+  if (!size) throw new Error("A photo slot in this report has an unexpected layout.");
+  const [, cx, cy] = size, colour = /<a:srgbClr val="([0-9A-Fa-f]{6})"/.exec(drawing)?.[1] || "808080";
+  const picture = pic.replace(/<a:off x="-?\d+" y="-?\d+"\/>/, '<a:off x="0" y="0"/>');
+  const cell = (w, body) => `<w:tc><w:tcPr><w:tcW w:w="${w}" w:type="dxa"/><w:tcBorders><w:top w:val="single" w:sz="16" w:space="0" w:color="${colour}"/></w:tcBorders></w:tcPr>${body}</w:tc>`;
+  const inline = `<w:p><w:pPr><w:spacing w:before="0" w:after="200"/><w:jc w:val="right"/></w:pPr><w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${cx}" cy="${cy}"/><wp:docPr id="${1000 + n}" ${COPY_MARK} ${n}"/><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="${PIC_URI}">${picture}</a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`;
+  return `<w:tr><w:trPr><w:cantSplit/></w:trPr>${cell(2900, inline)}${cell(7900, BOX.exec(drawing)?.[2] || "<w:p/>")}</w:tr>`;
+}
+
+export function downloadCopy(buf) {
+  let { zip, doc } = loadParts(buf);
+  doc = doc.replace(BLOCK, (whole, inner) => inner.includes("<pic:pic") ? choiceOf(inner) : whole);
+  const blocks = [];                                 // runs of neighbouring photo paragraphs become one table
+  for (const [start, end] of topLevelParagraphs(doc)) {
+    const p = doc.slice(start, end), drawings = (p.match(DRAWING) || []).filter((d) => d.includes("<pic:pic"));
+    if (!drawings.length) continue;
+    const y = (d) => Number(/<wp:positionV[^>]*>\s*<wp:posOffset>(-?\d+)/.exec(d)?.[1] ?? -Infinity);
+    drawings.sort((a, b) => (y(a) === y(b) ? 0 : y(a) - y(b)));
+    const last = blocks.at(-1);
+    if (last && !doc.slice(last.end, start).trim()) { last.end = end; last.drawings.push(...drawings); } else blocks.push({ start, end, drawings });
+  }
+  let n = 0, out = "", at = 0;
+  for (const b of blocks) {
+    const none = ["top", "left", "bottom", "right", "insideH", "insideV"].map((s) => `<w:${s} w:val="nil"/>`).join("");
+    out += doc.slice(at, b.start) + `<w:tbl><w:tblPr><w:tblW w:w="10800" w:type="dxa"/><w:tblBorders>${none}</w:tblBorders><w:tblLayout w:type="fixed"/></w:tblPr><w:tblGrid><w:gridCol w:w="2900"/><w:gridCol w:w="7900"/></w:tblGrid>${b.drawings.map((d) => row(d, ++n)).join("")}</w:tbl>`;
+    at = b.end;
+  }
+  zip.set("word/document.xml", Buffer.from(out + doc.slice(at), "utf8"));
+  return writeZip(zip);
 }
 
 function reshape(choice, w, h) {
@@ -100,21 +207,7 @@ export function buildReport(templateBuf, photos, { dateText, iteration, address,
   doc = setCellText(doc, "Iteration:", String(iteration));
   doc = setCellText(doc, "Date:", dateText);
 
-  // A different property: change the address in its box and in the page header, and make sure no trace of the old one is left.
-  const oldAddress = tableValue(doc, "ADDRESS:")?.value || "", newAddress = String(address || "").trim();
-  if (newAddress && newAddress !== oldAddress) {
-    doc = setCellText(doc, "ADDRESS:", newAddress);
-    for (const k of [...zip.keys()]) if (/^word\/header\d+\.xml$/.test(k)) zip.set(k, Buffer.from(zip.get(k).toString("utf8").split(`>${esc(oldAddress)}<`).join(`>${esc(newAddress)}<`), "utf8"));
-    const left = [doc, ...[...zip.keys()].filter((k) => /^word\/(header|footer)\d+\.xml$/.test(k)).map((k) => zip.get(k).toString("utf8"))].some((x) => text(x.replace(FALLBACK, "")).toLowerCase().includes(oldAddress.toLowerCase()));
-    if (left) throw new Error("The previous property’s address appears somewhere I can’t safely change, so I stopped rather than risk the wrong address on a report.");
-  }
-  // The client's own details (the first NAME / EMAIL / PHONE boxes).
-  for (const [label, value] of [["NAME:", client?.name], ["EMAIL:", client?.email], ["PHONE:", client?.phone]]) {
-    const v = String(value || "").trim(), cur = tableValue(doc, label);
-    if (!v || !cur || v === cur.value) continue;
-    if (label === "EMAIL:") { const rid = /r:id="(rId\w+)"/.exec(cur.cell.xml)?.[1]; if (rid) rels = rels.replace(new RegExp(`(<Relationship [^>]*Id="${rid}"[^>]*Target=")[^"]*(")`), (_m, a, b) => `${a}mailto:${esc(v)}${b}`); }   // keep the clickable link pointing at the new address
-    doc = setCellText(doc, label, v);
-  }
+  ({ doc, rels } = setDetails(zip, doc, rels, { address, client }));
   zip.set("word/_rels/document.xml.rels", Buffer.from(rels, "utf8"));
   zip.set("word/document.xml", Buffer.from(doc, "utf8"));
 

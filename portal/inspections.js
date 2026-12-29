@@ -6,7 +6,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { db, moveJob } from "./db.js";
 import { readInspectionPdf } from "./pdf-extract.js";
-import { readReportDocx, buildReport, fileNameFor } from "./report-docx.js";
+import { readReportDocx, buildReport, editReport, downloadCopy, fileNameFor } from "./report-docx.js";
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS inspection_reports (
@@ -98,7 +98,7 @@ export function generate({ token, address, date_iso, iteration, client }, fail) 
   const n = Number(iteration); if (!Number.isInteger(n) || n < 1 || n > 9999) fail("Iteration must be a whole number.");
   const template = dataOf(prev.id), newProperty = !same;
   const dateText = toDdMmYy(date_iso);
-  let out; try { out = buildReport(template, held.pdf.photos, { dateText, iteration: n, ...(newProperty ? { address: addr, client } : {}) }); } catch (e) { fail(e.message); }
+  let out; try { out = buildReport(template, held.pdf.photos, { dateText, iteration: n, client, ...(newProperty ? { address: addr } : {}) }); } catch (e) { fail(e.message); }
   const shownAddress = newProperty ? addr : prev.address;
   const filename = fileNameFor(shownAddress, dateText, n);
   const id = Number(db.prepare("INSERT INTO inspection_reports (address_key, address, iteration, date_text, filename, source, photo_count, data) VALUES (?,?,?,?,?,?,?,?)")
@@ -109,7 +109,32 @@ export function generate({ token, address, date_iso, iteration, client }, fail) 
 }
 
 export const listReports = () => db.prepare(`SELECT ${COLS} FROM inspection_reports ORDER BY id DESC LIMIT 200`).all().map((r) => ({ ...r }));
-export const getReportFile = (id) => db.prepare("SELECT filename, data FROM inspection_reports WHERE id = ?").get(id);
+export function getReportFile(id) {
+  const f = db.prepare("SELECT filename, data FROM inspection_reports WHERE id = ?").get(id);
+  return f && { filename: f.filename, data: downloadCopy(f.data) };
+}
+
+/** What the edit screen shows. */
+export function reportDetails(id, fail) {
+  const r = db.prepare(`SELECT ${COLS} FROM inspection_reports WHERE id = ?`).get(id); if (!r) fail("Report not found", 404);
+  const t = readReportDocx(dataOf(id));
+  return { id: r.id, address: t.address || r.address, date_iso: toIso(t.dateText), iteration: r.iteration, client: t.client, captions: t.slots.map((s) => s.text) };
+}
+
+export function updateReport(id, { address, date_iso, iteration, client, captions }, fail) {
+  const r = db.prepare(`SELECT ${COLS}, job_id FROM inspection_reports WHERE id = ?`).get(id); if (!r) fail("Report not found", 404);
+  const addr = String(address || "").trim(); if (!addr) fail("Enter the property address.");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date_iso)) || Number.isNaN(Date.parse(date_iso))) fail("Choose a valid date.");
+  const n = Number(iteration); if (!Number.isInteger(n) || n < 1 || n > 9999) fail("Iteration must be a whole number.");
+  if (captions != null && !(Array.isArray(captions) && captions.length === r.photo_count && captions.every((c) => typeof c === "string" && c.length <= 2000))) fail("The photo headings didn’t come through properly. Reload and try again.");
+  const dateText = toDdMmYy(date_iso);
+  let out, t; try { out = editReport(dataOf(id), { address: addr, client, dateText, iteration: n, captions }); t = readReportDocx(out); } catch (e) { fail(e.message); }
+  db.prepare("UPDATE inspection_reports SET address_key = ?, address = ?, iteration = ?, date_text = ?, filename = ?, data = ? WHERE id = ?")
+    .run(key(addr), addr, n, dateText, fileNameFor(addr, dateText, n), out, id);
+  if (r.job_id) db.prepare("UPDATE jobs SET title = ?, customer_name = ?, customer_phone = ?, customer_email = ?, address = ?, due_date = ?, description = ? WHERE id = ?")
+    .run(`Inspection report ${n}: ${addr}`.slice(0, 140), t.client.name, t.client.phone, t.client.email, addr, date_iso, `Property inspection report, iteration ${n}, dated ${dateText}. ${r.photo_count} photos.`, r.job_id);
+  return { id, address: addr, iteration: n, date_text: dateText };
+}
 export const deleteReport = (id) => db.prepare("DELETE FROM inspection_reports WHERE id = ?").run(id).changes;
 
 /* Load the stored layout automatically: any .docx in portal/templates/ is imported the first time, so nobody has to upload it. */

@@ -151,3 +151,18 @@ test("a report becomes a completed job on the board, with the file attached behi
   assert.equal((await raw("GET", `/api/inspections/${rep.id}/download`)).status, 401);                          // not without signing in
   assert.equal((await raw("GET", `/api/inspections/${rep.id}/download`, undefined, { Cookie: cookie })).status, 200);
 });
+
+test("downloads use plain pictures, and a stored report can be edited", { skip: !tplFile && "no stored template present" }, async () => {
+  const { downloadCopy, editReport } = await import("../report-docx.js");
+  const tpl = fs.readFileSync(path.join(tplDir, tplFile)), info = readReportDocx(tpl);
+  const captions = info.slots.map((s) => s.text); captions[0] = "WATER METER\nReading <1> & checked";
+  const edited = editReport(tpl, { address: info.address, client: { name: "Jo Example", email: "jo@example.org", phone: "01234 567890" }, dateText: "20/12/26", iteration: 40, captions });
+  const after = readReportDocx(edited);
+  assert.deepEqual(after.client, { name: "Jo Example", email: "jo@example.org", phone: "01234 567890" });
+  assert.equal(after.iteration, 40); assert.equal(after.slots[0].text, captions[0]); assert.deepEqual(after.slots.slice(1), info.slots.slice(1));
+  const copy = downloadCopy(edited), xml = readZip(copy).get("word/document.xml").toString("utf8");
+  assert.equal(xml.match(/<pic:pic[ >]/g).length, info.slots.length);
+  assert.ok(!xml.includes("<wpg:wgp") && !xml.includes("<wp:anchor") && !xml.includes("<w:txbxContent"), "nothing floating or grouped");
+  assert.ok(xml.includes("Reading &lt;1&gt; &amp; checked"));
+  assert.throws(() => readReportDocx(copy), /downloaded from this portal/);
+});
