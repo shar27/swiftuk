@@ -2,7 +2,7 @@
 
 A private kanban board for tracking jobs: create jobs, add tasks, drag jobs through
 New enquiry → Quoted → Booked → In progress → Done, and get email alerts via [Resend](https://resend.com).
-The server needs Node 22.5+ (built-in SQLite and HTTP) and has one small runtime dependency, the Anthropic SDK, used only by the optional AI helper. The screens are a React + TypeScript app in `web/`, built with Vite into `web/dist`, which the server serves.
+The server needs Node 22.5+ (built-in SQLite and HTTP) and has two runtime dependencies: the Anthropic SDK (only for the optional AI helper) and pdfkit (the PDF attachments). The screens are a React + TypeScript app in `web/`, built with Vite into `web/dist`, which the server serves.
 
 ## Run
 ```bash

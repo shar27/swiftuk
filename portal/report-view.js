@@ -5,7 +5,7 @@ import { readZip } from "./zip.js";
 const unesc = (s) => s.replace(/&(lt|gt|quot|apos|amp);/g, (_, e) => ({ lt: "<", gt: ">", quot: '"', apos: "'", amp: "&" })[e]);
 const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
-function parse(xml) {
+export function parse(xml) {
   const root = { name: "", attrs: {}, kids: [] }, stack = [root];
   for (const m of xml.matchAll(/<(\/?)([\w:.-]+)((?:\s+[\w:.-]+="[^"]*")*)\s*(\/?)>|<[?!][^>]*>|([^<]+)/g)) {
     const [, close, name, attrs, selfClose, chars] = m, top = stack.at(-1);
@@ -19,9 +19,9 @@ function parse(xml) {
   }
   return root;
 }
-const kid = (n, name) => n?.kids.find((k) => k.name === name);
-const val = (n, name) => kid(n, name)?.attrs["w:val"];
-const all = (n, name, out = []) => { for (const k of n.kids) if (typeof k !== "string") { if (k.name === name) out.push(k); all(k, name, out); } return out; };
+export const kid = (n, name) => n?.kids.find((k) => k.name === name);
+export const val = (n, name) => kid(n, name)?.attrs["w:val"];
+export const all = (n, name, out = []) => { for (const k of n.kids) if (typeof k !== "string") { if (k.name === name) out.push(k); all(k, name, out); } return out; };
 const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
 const colour = (v) => (/^[0-9a-f]{6}$/i.test(v || "") ? `#${v}` : "");
 

@@ -120,6 +120,9 @@ export function viewReport(id) {
   return f && reportHtml(f.data, f.filename);
 }
 
+/** The downloadable Word copy (getReportFile), under a name that says what it is to callers building attachments. */
+export const reportDocx = (id) => getReportFile(id);
+
 /** What the edit screen shows. */
 export function reportDetails(id, fail) {
   const r = db.prepare(`SELECT ${COLS} FROM inspection_reports WHERE id = ?`).get(id); if (!r) fail("Report not found", 404);

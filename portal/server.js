@@ -4,6 +4,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { db, STATUSES, board, getJob, moveJob } from "./db.js";
+import * as pack from "./send-pack.js";
 import { notify, emailCustomer, sendLoginCode } from "./email.js";
 import * as auth from "./auth.js";
 import * as acc from "./accounting.js";
@@ -257,6 +258,15 @@ route("POST", "/api/acc/invoices/(\\d+)/send", async (req, res, m) => {
   acc.issueInvoice(id, fail);                                  // sending a draft issues it first
   const r = await acc.emailInvoice(id, baseUrl(), fail);
   json(res, 200, { invoice: invoiceFull(acc.loadInvoice(id)), email: { ok: r.ok, status: r.status, detail: r.detail } });
+});
+
+const pdfFile = (res, f) => { res.writeHead(200, { "Content-Type": "application/pdf", "Content-Disposition": `inline; filename="${f.filename.replace(/[^\w .()-]/g, "_")}"`, "Cache-Control": "private, no-store" }); res.end(f.data); };
+route("GET", "/api/acc/invoices/(\\d+)/pack", (req, res, m) => json(res, 200, pack.packOptions(idOf(m), fail)));
+route("GET", "/api/acc/invoices/(\\d+)/invoice\\.pdf", async (req, res, m) => pdfFile(res, await pack.packInvoice(idOf(m), fail)));
+route("GET", "/api/inspections/(\\d+)/report\\.pdf", async (req, res, m) => pdfFile(res, await pack.packReport(idOf(m), fail)));
+route("POST", "/api/acc/invoices/(\\d+)/pack", async (req, res, m, b) => {
+  const r = await pack.sendPack(idOf(m), b || {}, baseUrl(), fail);
+  json(res, 200, { email: { ok: r.ok, status: r.status, detail: r.detail } });
 });
 
 route("GET", "/api/acc/transactions", (req, res) => json(res, 200, { transactions: acc.listTransactions({ ...rangeOf(req), uncategorised: q(req.url, "uncategorised") === "1" }) }));

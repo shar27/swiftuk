@@ -14,18 +14,19 @@ function log(jobId, kind, to, subject, status, detail = "") {
 }
 
 /** Send one email through Resend. Never throws: records the outcome in the emails table. */
-export async function send({ jobId = null, kind, to, subject, text, html, replyTo, from, headers }) {
+export async function send({ jobId = null, kind, to, subject, text, html, replyTo, from, headers, cc, attachments }) {
   const c = cfg();
   const recipients = [].concat(to).filter(Boolean);
-  const toStr = recipients.join(", ");
+  const copies = [].concat(cc).filter(Boolean);
+  const toStr = recipients.join(", ") + (copies.length ? ` (cc ${copies.join(", ")})` : "");
   if (!recipients.length) { log(jobId, kind, "(none)", subject, "skipped", "No recipient configured"); return { ok: false, status: "skipped", detail: "No recipient configured" }; }
   if (!c.key) { log(jobId, kind, toStr, subject, "skipped", "RESEND_API_KEY not set"); return { ok: false, status: "skipped", detail: "RESEND_API_KEY not set. Email not sent." }; }
   try {
     const r = await fetch("https://api.resend.com/emails", {
       method: "POST",
       headers: { Authorization: `Bearer ${c.key}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ from: from || c.from, to: recipients, subject, text, html, ...(replyTo ? { reply_to: replyTo } : {}), ...(headers ? { headers } : {}) }),
-      signal: AbortSignal.timeout(15000),
+      body: JSON.stringify({ from: from || c.from, to: recipients, subject, text, html, ...(replyTo ? { reply_to: replyTo } : {}), ...(headers ? { headers } : {}), ...(copies.length ? { cc: copies } : {}), ...(attachments ? { attachments } : {}) }),
+      signal: AbortSignal.timeout(attachments ? 60000 : 15000),
     });
     const body = await r.json().catch(() => ({}));
     if (!r.ok) { const d = body.message || `HTTP ${r.status}`; log(jobId, kind, toStr, subject, "failed", d); return { ok: false, status: "failed", detail: d }; }

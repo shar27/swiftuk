@@ -131,11 +131,52 @@ function InvoiceEdit({ acc, inv, setInv, onClose }: { acc: AccountingData; inv: 
         <button className="btn" type="button" onClick={guard(async () => { await save(); toast("Draft saved"); })}>Save draft</button>
         <button className="btn" type="button" onClick={guard(async () => { const i = await save(); window.open(`${BASE}/i/${i.token}`, "_blank", "noopener"); })}>Preview</button>
         <button className="btn" type="button" onClick={guard(async () => { const i = await save(); const r = await api<{ invoice: Invoice }>("POST", `/api/acc/invoices/${i.id}/issue`); toast(`Issued ${r.invoice.number}`); setInv(r.invoice); })}>Issue</button>
+        <button className="btn" type="button" onClick={guard(async () => { const i = await save(); const r = await api<{ invoice: Invoice }>("POST", `/api/acc/invoices/${i.id}/issue`); setInv(r.invoice); })}>Issue &amp; attach report…</button>
         <button className="btn primary" type="button" onClick={guard(async () => {
           if (!f.email.trim()) { emailRef.current?.focus(); throw new Error("Add the customer’s email to send it, or use Issue to just number it"); }
           const i = await save(); const r = await api<any>("POST", `/api/acc/invoices/${i.id}/send`); reportEmail(toast, r); setInv(r.invoice);
         })}>Issue &amp; email</button>
       </div>
+    </div>
+  );
+}
+
+type Pack = { to: string; cc: string; reportId: number | null; reports: { id: number; address: string; iteration: number; date_text: string }[] };
+
+function SendWithReport({ inv }: { inv: Invoice }) {
+  const { toast, guard } = useToast();
+  const confirm = useConfirm();
+  const [p, setP] = useState<Pack | null>(null);
+  const [sending, setSending] = useState(false);
+  useEffect(() => { api<Pack>("GET", `/api/acc/invoices/${inv.id}/pack`).then(setP).catch((e) => toast(e.message, true)); }, [inv.id, toast]);
+  if (!p) return null;
+  const send = guard(async () => {
+    if (!p.reportId) throw new Error("Choose the report to attach");
+    if (!(await confirm({ title: `Send ${inv.number} with the report?`, message: `To: ${p.to}${p.cc ? `. Copy to: ${p.cc}` : ""}. Both are attached as PDFs.`, action: "Send email", danger: false }))) return;
+    setSending(true);
+    try {
+      const r = await api<{ email: { ok: boolean; detail?: string } }>("POST", `/api/acc/invoices/${inv.id}/pack`, { to: p.to, cc: p.cc, reportId: p.reportId });
+      if (r.email.ok) toast("Invoice and report sent"); else toast(`Not sent: ${r.email.detail}`, true);
+    } finally { setSending(false); }
+  });
+  return (
+    <div className="card">
+      <h3>Send invoice and report together</h3>
+      <div className="grid2">
+        <Field id="pk-to" label="To"><input id="pk-to" value={p.to} onChange={(e) => setP({ ...p, to: e.target.value })} /></Field>
+        <Field id="pk-cc" label="Copy to (cc)"><input id="pk-cc" value={p.cc} placeholder="invoices@client.co.uk" onChange={(e) => setP({ ...p, cc: e.target.value })} /></Field>
+      </div>
+      <Field id="pk-report" label="Report to attach">
+        <select id="pk-report" value={p.reportId ?? ""} onChange={(e) => setP({ ...p, reportId: Number(e.target.value) || null })}>
+          <option value="">Choose a report</option>
+          {p.reports.map((r) => <option key={r.id} value={r.id}>{`${r.address}, iteration ${r.iteration}, ${r.date_text}`}</option>)}
+        </select>
+      </Field>
+      <p>
+        <a href={`${BASE}/api/acc/invoices/${inv.id}/invoice.pdf`} target="_blank" rel="noopener">Check the invoice PDF</a>
+        {p.reportId ? <>{" · "}<a href={`${BASE}/api/inspections/${p.reportId}/report.pdf`} target="_blank" rel="noopener">Check the report PDF</a></> : null}
+      </p>
+      <button className="btn primary" type="button" disabled={sending} onClick={send}>{sending ? "Sending…" : "Send both"}</button>
     </div>
   );
 }
@@ -172,6 +213,7 @@ function InvoiceView({ inv, setInv }: { inv: Invoice; setInv: (i: Invoice) => vo
         <div className="tot">Balance <b>{money(inv.balance_pence)}</b></div>
       </div>
       {pays.length > 0 && <div><h3>Payments</h3><ul className="plain">{pays.map((p, i) => <li key={i}>{`${fmtDate(p.date)}: ${money(p.amount_pence)}`}</li>)}</ul></div>}
+      {inv.status === "issued" && <SendWithReport key={inv.id} inv={inv} />}
       {inv.status === "issued" && inv.balance_pence > 0 && (
         <div className="card">
           <h3>Record a payment</h3>

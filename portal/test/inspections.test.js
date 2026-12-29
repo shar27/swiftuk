@@ -185,3 +185,32 @@ test("a report can be viewed in the browser, signed in only", { skip: !tplFile &
   assert.equal(html.match(/data:image\/jpeg;base64,/g).length, 20);
   assert.ok(html.includes("data:image/png") && html.includes("WATER") && html.includes("Inspection Findings") && !html.includes("<script"));
 });
+
+test("an invoice and its report go out as two PDFs, copied to the client's accounts address", { skip: !tplFile && "no stored template present" }, async () => {
+  const rep = await (await up("/api/inspections/template", fs.readFileSync(path.join(tplDir, tplFile)), DOCX)).json();
+  const { db } = await import("../db.js"), jobId = db.prepare("SELECT job_id FROM inspection_reports WHERE id = ?").get(rep.id).job_id;
+  const acc = await import("../accounting.js"), fail = (m) => { throw new Error(m); };
+  acc.saveSettings({ business_name: "Test Co", business_address: "1 Road" }, fail);
+  const make = (email) => acc.createInvoice({ job_id: jobId, customer_name: "Client Ltd", customer_email: email, lines: [{ description: "Inspection", qty: 1, unit_pence: 14000 }] }, fail);
+  db.prepare("UPDATE jobs SET customer_email = 'jo@client.example' WHERE id = ?").run(jobId);
+  make("invoices@client.example");
+  const inv = acc.issueInvoice(make("jo@client.example").id, fail);
+  const opts = await (await json("GET", `/api/acc/invoices/${inv.id}/pack`)).json();
+  assert.equal(opts.to, "jo@client.example"); assert.equal(opts.cc, "invoices@client.example"); assert.equal(opts.reportId, rep.id);
+  for (const url of [`/api/acc/invoices/${inv.id}/invoice.pdf`, `/api/inspections/${rep.id}/report.pdf`]) {
+    assert.equal((await raw("GET", url)).status, 401);
+    const res = await raw("GET", url, undefined, { Cookie: cookie });
+    assert.equal(res.status, 200); assert.equal(Buffer.from(await res.arrayBuffer()).subarray(0, 5).toString(), "%PDF-");
+  }
+  const realFetch = globalThis.fetch; let sent = null;
+  process.env.RESEND_API_KEY = "test-key";
+  globalThis.fetch = (u, o) => String(u).includes("api.resend.com") ? (sent = JSON.parse(o.body), Promise.resolve(new Response('{"id":"x"}'))) : realFetch(u, o);
+  try {
+    assert.equal((await json("POST", `/api/acc/invoices/${inv.id}/pack`, { to: "nope", reportId: rep.id })).status, 400);
+    assert.equal(sent, null);
+    const r = await (await json("POST", `/api/acc/invoices/${inv.id}/pack`, { to: opts.to, cc: opts.cc, reportId: rep.id })).json();
+    assert.ok(r.email.ok);
+  } finally { globalThis.fetch = realFetch; process.env.RESEND_API_KEY = ""; }
+  assert.deepEqual([sent.to, sent.cc], [["jo@client.example"], ["invoices@client.example"]]);
+  assert.equal(sent.attachments.length, 2); assert.ok(sent.attachments.every((a) => a.filename.endsWith(".pdf") && a.content.startsWith("JVBER")));
+});
