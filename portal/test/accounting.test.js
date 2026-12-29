@@ -175,3 +175,15 @@ test("CSV export neutralises spreadsheet formulas", async () => {
   const csv = await (await fetch(`${base}/api/acc/export/transactions?from=2050-01-01&to=2050-01-01`, { headers: { Cookie: cookie } })).text();
   assert.ok(csv.includes("\"'=HYPERLINK"), csv);
 });
+
+test("re-importing a bank file matches payments that came in without their reference the first time", async () => {
+  const acc = await import("../accounting.js"), fail = (m) => { throw new Error(m); };
+  acc.saveSettings({ business_name: "Test Co", business_address: "1 Road" }, fail);
+  const inv = acc.issueInvoice(acc.createInvoice({ customer_name: "Re Import", lines: [{ description: "Visit", qty: 1, unit_pence: 77700 }] }, fail).id, fail);
+  const rows = [{ date: "2026-12-01", description: "Money added from RE IMPORT", amount_pence: 615 }, { date: "2026-12-01", description: "Money added from RE IMPORT", amount_pence: 77700 }];
+  assert.equal(acc.importTransactions(rows, fail).added, 2);
+  assert.equal(acc.loadInvoice(inv.id).state === "paid", false);
+  const again = acc.importTransactions(rows.map((r) => ({ ...r, reference: inv.number })), fail);
+  assert.deepEqual([again.added, again.matched], [0, 1]);
+  assert.equal(acc.loadInvoice(inv.id).balance_pence, 0);
+});

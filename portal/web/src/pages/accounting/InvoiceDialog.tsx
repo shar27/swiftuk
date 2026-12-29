@@ -233,6 +233,7 @@ function InvoiceView({ inv, setInv }: { inv: Invoice; setInv: (i: Invoice) => vo
       {inv.status === "issued" && inv.balance_pence > 0 && (
         <div className="card">
           <h3>Record a payment</h3>
+          <p className="sub">You don’t need to type it in: import your bank export under Accounting, Transactions, and payments whose reference has the invoice number are marked paid. Use this for cash or a payment without a reference.</p>
           <div className="grid3">
             <Field id="pay-date" label="Date received"><input id="pay-date" type="date" value={date} onChange={(e) => setDate(e.target.value)} /></Field>
             <Field id="pay-amt" label="Amount (£)"><input id="pay-amt" inputMode="decimal" value={amt} onChange={(e) => setAmt(e.target.value)} /></Field>

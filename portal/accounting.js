@@ -368,17 +368,26 @@ export function importTransactions(rows, fail) {
   const seen = new Map(), ins = db.prepare("INSERT OR IGNORE INTO transactions (date, description, amount_pence, category, invoice_id, fingerprint) VALUES (?,?,?,?,?,?)");
   return tx(() => {
     let added = 0, matched = 0;
-    rows.forEach((r, i) => {
+    const lines = rows.map((r, i) => {
       const date = String(r?.date ?? ""), desc = String(r?.description ?? "").trim().slice(0, 300), amt = r?.amount_pence;
       const ref = String(r?.reference ?? "").trim().slice(0, 140);
       if (!isDate(date)) fail(`Row ${i + 1}: the date isn’t valid`);
       if (!isPence(amt) || amt === 0) fail(`Row ${i + 1}: the amount isn’t valid`);
       const base = `${date}|${amt}|${desc.toLowerCase()}`, n = (seen.get(base) || 0) + 1; seen.set(base, n);   // two identical coffees on one day are two rows
       const fp = crypto.createHash("sha1").update(`${base}#${n}`).digest("hex");   // the reference isn't part of it, so files with and without a reference column still de-duplicate
-      if (db.prepare("SELECT 1 FROM transactions WHERE fingerprint = ?").get(fp)) return;
-      const text = [desc, ref].filter(Boolean).join(" · ").slice(0, 300), inv = matchInvoice(`${desc} ${ref}`, amt);
-      if (ins.run(date, text, amt, inv ? "sales" : "", inv, fp).changes) { added++; if (inv) matched++; }
+      return { date, desc, ref, amt, fp };
     });
+    // Payments of exactly what's owed go first, so a small extra payment quoting the same invoice can't take its place.
+    const owed = new Set(listInvoices().filter((i) => i.status === "issued" && i.balance_pence > 0).map((i) => i.balance_pence));
+    for (const { date, desc, ref, amt, fp } of [...lines].sort((x, y) => owed.has(y.amt) - owed.has(x.amt))) {
+      const inv = matchInvoice(`${desc} ${ref}`, amt), text = [desc, ref].filter(Boolean).join(" · ").slice(0, 300);
+      const had = db.prepare("SELECT id, invoice_id, category FROM transactions WHERE fingerprint = ?").get(fp);
+      if (had) {   // imported before: still match it if it wasn't, e.g. the first file had no reference column
+        if (inv && !had.invoice_id && (!had.category || had.category === "sales")) { db.prepare("UPDATE transactions SET invoice_id = ?, category = 'sales', description = ? WHERE id = ?").run(inv, text, had.id); matched++; }
+        continue;
+      }
+      if (ins.run(date, text, amt, inv ? "sales" : "", inv, fp).changes) { added++; if (inv) matched++; }
+    }
     return { added, matched, skipped: rows.length - added };
   });
 }
