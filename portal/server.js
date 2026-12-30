@@ -24,6 +24,7 @@ import * as rooms from "./rooms.js";
 import * as visits from "./visits.js";
 import * as documents from "./documents.js";
 import * as history from "./history.js";
+import * as quotes from "./quotes.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const COOKIE = "jb_session";
@@ -300,6 +301,15 @@ route("PATCH", "/api/acc/transactions/(\\d+)", (req, res, m, b) => { acc.updateT
 route("DELETE", "/api/acc/transactions/(\\d+)", (req, res, m) => { if (!acc.deleteTransaction(idOf(m), fail)) fail("Transaction not found", 404); json(res, 200, { ok: true }); });
 route("POST", "/api/acc/transactions/import", (req, res, _m, b) => json(res, 200, acc.importTransactions(b.rows, fail)), { limit: 2_000_000 });
 
+route("GET", "/api/quotes", (req, res) => json(res, 200, { ai: assist.available(), sales: quotes.sales() }));
+route("POST", "/api/quotes/ask", async (req, res, _m, b) => {
+  const question = String(b?.question || "").trim().slice(0, 500);
+  if (question.length < 3) fail("Type what you want to price");
+  if (!assist.available()) fail("The AI helper isn’t switched on", 404);
+  const sales = quotes.sales();
+  if (!sales.length) fail("There are no invoices to look through yet");
+  try { json(res, 200, await assist.askPrices(question, sales, quotes.costs())); } catch (e) { fail(e.message, 502); }
+}, { limit: 4_000 });
 route("GET", "/api/assist", (req, res) => json(res, 200, { ai: assist.available() }));
 route("POST", "/api/assist/columns", async (req, res, _m, b) => {
   if (!assist.available()) fail("The AI helper isn’t switched on", 404);
@@ -410,7 +420,7 @@ route("GET", "/api/inspections/(\\d+)/download", (req, res, m) => {
 
 /* ---------- customer and contractor portals ---------- */
 // Admin side: contractor accounts, and what contractors have posted on a job.
-route("GET", "/api/portal/contractors", (req, res) => json(res, 200, { contractors: portals.contractors().map((c) => ({ ...c, percent: ci.profile(c).percent })), urls: { customer: portals.portalUrl("customer"), contractor: portals.portalUrl("contractor") } }));
+route("GET", "/api/portal/contractors", (req, res) => json(res, 200, { contractors: portals.contractors().map((c) => { const { percent, missing } = ci.profile(c); return { ...c, percent, missing }; }), urls: { customer: portals.portalUrl("customer"), contractor: portals.portalUrl("contractor") } }));
 route("POST", "/api/portal/contractors", (req, res, _m, b) => json(res, 201, { contractor: portals.addContractor(b, fail) }));
 route("POST", "/api/portal/contractors/(\\d+)/approve", (req, res, m) => { if (!portals.approveContractor(idOf(m))) fail("Contractor not found", 404); json(res, 200, { ok: true }); });
 route("DELETE", "/api/portal/contractors/(\\d+)", (req, res, m) => { if (!portals.removeContractor(idOf(m))) fail("Contractor not found", 404); json(res, 200, { ok: true }); });
@@ -573,7 +583,7 @@ route("POST", "/api/square/sync", async (req, res) => {
 /* ---------- static ---------- */
 // The admin front end is a React app built by `npm run build` into web/dist: one HTML shell for every page, plus hashed files under /assets.
 const DIST = process.env.WEB_DIST || path.join(here, "web", "dist");
-const APP_PAGES = new Set(["/", "/index.html", "/login", "/inspections", "/leads", "/accounting"]);
+const APP_PAGES = new Set(["/", "/index.html", "/login", "/inspections", "/leads", "/quotes", "/contractors", "/accounting"]);
 // Served to the public invoice page (rendered by accounting.js), so they stay as plain files.
 const PUBLIC_FILES = { "/invoice.css": "invoice.css", "/invoice.js": "invoice.js", "/invoice-pay.js": "invoice-pay.js", "/portal.css": "portal.css", "/portal.js": "portal.js", "/logo.svg": "logo.svg", "/invoice-view.css": "invoice-view.css",
   "/sw.js": "sw.js", "/app-192.png": "app-192.png", "/app-512.png": "app-512.png", "/app-touch.png": "app-touch.png" };

@@ -5,10 +5,12 @@ import { ConfirmProvider } from "./components/Dialog";
 import { RequireAuth } from "./components/Shell";
 import { BASE } from "./lib";
 import AccountingPage from "./pages/Accounting";
+import ContractorsPage from "./pages/Contractors";
 import InspectionsPage from "./pages/Inspections";
 import JobsPage from "./pages/Jobs";
 import LeadsPage from "./pages/Leads";
 import LoginPage from "./pages/Login";
+import QuotesPage from "./pages/Quotes";
 import { ToastProvider } from "./toast";
 import "./style.css";
 
@@ -22,7 +24,9 @@ createRoot(document.getElementById("root")!).render(
             <Route element={<RequireAuth><Outlet /></RequireAuth>}>
               <Route path="/" element={<JobsPage />} />
               <Route path="/inspections" element={<InspectionsPage />} />
+              <Route path="/contractors" element={<ContractorsPage />} />
               <Route path="/leads" element={<LeadsPage />} />
+              <Route path="/quotes" element={<QuotesPage />} />
               <Route path="/accounting" element={<AccountingPage />} />
             </Route>
             <Route path="*" element={<Navigate to="/" replace />} />
