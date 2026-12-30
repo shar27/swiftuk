@@ -5,7 +5,7 @@ import { db } from "./db.js";
 import * as leads from "./leads.js";
 
 db.exec("CREATE TABLE IF NOT EXISTS call_log (conversation_id TEXT PRIMARY KEY, lead_id INTEGER, at TEXT NOT NULL DEFAULT (datetime('now')))");
-export const AGENT_ID = "agent_4801makr13gpft09dqkw62w7gmg2";
+export const AGENT_ID = "agent_2201mb3cp0rafzastv6ks2ejd8hw";
 
 /** The header is "t=<seconds>,v0=<hex HMAC-SHA256 of 't.body'>". Old messages are refused, so a captured one can't be replayed. */
 export function signed(raw, header, secret, now = Date.now()) {
