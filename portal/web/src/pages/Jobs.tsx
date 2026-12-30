@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type DragEvent, type FormEvent } from "react";
 import { Dialog, useConfirm } from "../components/Dialog";
 import { Icon, Shell } from "../components/Shell";
-import { api, apiResult, BASE, fmtDay } from "../lib";
+import { api, apiResult, BASE, fmtDay, money } from "../lib";
 import { useToast } from "../toast";
-import type { Board, Contractor, EmailLogRow, Job, PortalExtras } from "../types";
+import type { Board, Contractor, Payables, EmailLogRow, Job, PortalExtras } from "../types";
 
 const LABELS: Record<string, string> = { new: "New enquiry", quoted: "Quoted", booked: "Booked", in_progress: "In progress", done: "Done" };
 const today = () => new Date().toISOString().slice(0, 10);
@@ -65,9 +65,14 @@ export default function JobsPage() {
   const [over, setOver] = useState<string | null>(null);
   const [people, setPeople] = useState(false);
   const [cal, setCal] = useState(false);
+  const [bills, setBills] = useState(false);
   const [crew, setCrew] = useState<Contractor[]>([]);
   const loadCrew = useCallback(async () => setCrew((await api<{ contractors: Contractor[] }>("GET", "/api/portal/contractors")).contractors), []);
   useEffect(() => { loadCrew().catch(() => {}); }, [loadCrew]);
+  const [payables, setPayables] = useState<Payables | null>(null);
+  const loadPayables = useCallback(async () => setPayables(await api<Payables>("GET", "/api/contractor-invoices")), []);
+  useEffect(() => { loadPayables().catch(() => {}); }, [loadPayables, board]); // again whenever the board refreshes
+  const owed = payables?.invoices.filter((i) => !i.paid_at) ?? [];
 
   const load = useCallback(async () => setBoard(await api<Board>("GET", "/api/board")), []);
   useEffect(() => { load().catch((e) => toast(e.message, true)); }, [load, toast]);
@@ -107,6 +112,7 @@ export default function JobsPage() {
           </label>
           <button className="btn" onClick={() => setCal(true)}>Calendar</button>
           <button className="btn" onClick={() => setPeople(true)}>Contractors{crew.some((c) => !c.approved) ? ` (${crew.filter((c) => !c.approved).length} to approve)` : ""}</button>
+          <button className="btn" onClick={() => setBills(true)}>To pay{owed.length ? `: ${money(owed.reduce((n, i) => n + i.total_pence, 0))} (${owed.length})` : ""}</button>
           <button className="btn primary" onClick={() => setOpen("new")}><Icon name="plus" />New job</button>
         </>
       }
@@ -154,12 +160,13 @@ export default function JobsPage() {
       </main>
       {open !== null && <JobDialog board={board} crew={crew} jobId={open === "new" ? null : open} reload={load} onClose={() => setOpen(null)} />}
       {cal && <CalendarDialog onClose={() => setCal(false)} />}
+      {bills && <ToPayDialog payables={payables} reload={loadPayables} onClose={() => setBills(false)} />}
       {people && <ContractorsDialog crew={crew} reload={loadCrew} onClose={() => setPeople(false)} />}
     </Shell>
   );
 }
 
-const BLANK: Omit<Job, "id" | "tasks"> = { title: "", customer_name: "", customer_phone: "", customer_email: "", address: "", description: "", due_date: "", priority: "normal", status: "new", contractor_id: null, price_pence: 0 };
+const BLANK: Omit<Job, "id" | "tasks"> = { title: "", customer_name: "", customer_phone: "", customer_email: "", address: "", description: "", due_date: "", priority: "normal", status: "new", contractor_id: null, price_pence: 0, pay_pence: 0 };
 const toPence = (s: string) => { const n = Math.round(Number(String(s).replace(/[£,\s]/g, "")) * 100); return Number.isFinite(n) && n >= 0 ? n : NaN; };
 
 function ReportSection({ job, extras, reloadExtras, reload }: { job: Job; extras: PortalExtras | null; reloadExtras: () => Promise<void>; reload: () => Promise<void> }) {
@@ -216,6 +223,12 @@ function CalendarDialog({ onClose }: { onClose: () => void }) {
           {links ? (
             <>
               <p><a className="btn primary" href={links.google} target="_blank" rel="noopener">Add to Google Calendar</a> <a className="btn" href={links.apple}>Apple Calendar</a> <a className="btn" href={links.outlook} target="_blank" rel="noopener">Outlook</a></p>
+              <details>
+                <summary>Other (Proton, Samsung…)</summary>
+                <p><b>Proton Calendar:</b> on calendar.proton.me, choose Add calendar, then Add calendar from URL, and paste the link below.</p>
+                <p><b>Samsung Calendar:</b> it shows your Google calendars, so use Add to Google Calendar, then switch that calendar on in Samsung Calendar.</p>
+                <p><b>Anything else:</b> look for “subscribe” or “add calendar from URL” and paste the link below.</p>
+              </details>
               <label htmlFor="cal-url">Or subscribe by URL</label><input id="cal-url" readOnly value={links.url} onFocus={(e) => e.target.select()} />
               <p className="sub">Keep this link private: anyone with it can see every job and customer. Google can take a few hours to show changes.</p>
             </>
@@ -225,6 +238,42 @@ function CalendarDialog({ onClose }: { onClose: () => void }) {
               <button type="button" className="btn primary" onClick={make}>{exists ? "Make a new link" : "Get the calendar link"}</button>
             </>
           )}
+        </div>
+      </div>
+    </Dialog>
+  );
+}
+
+// What we owe contractors. Their invoices are made when they press Job done; unpaid ones come first.
+function ToPayDialog({ payables, reload, onClose }: { payables: Payables | null; reload: () => Promise<void>; onClose: () => void }) {
+  const { guard } = useToast();
+  const confirm = useConfirm();
+  const list = payables?.invoices ?? [], waiting = payables?.waiting ?? [];
+  const owed = list.filter((i) => !i.paid_at).reduce((n, i) => n + i.total_pence, 0);
+  return (
+    <Dialog label="To pay" onClose={onClose}>
+      <div className="dlg">
+        <header><h2>To pay: {money(owed)}</h2><button type="button" className="btn" onClick={onClose}>Close</button></header>
+        <div className="body">
+          <div className="sec">
+            {list.map((i) => (
+              <div key={i.id} className="task">
+                <span>{i.from_name} · {i.number} · {money(i.total_pence)} · {fmtDay(i.issue_date)}<br /><small>{i.paid_at ? "Paid" : "Need to pay"} · {i.address}</small></span>
+                <a className="btn" href={`${BASE}/api/contractor-invoices/${i.id}/pdf`} target="_blank" rel="noopener">View</a>
+                <button type="button" className={"btn" + (i.paid_at ? "" : " primary")} onClick={guard(async () => { await api("POST", `/api/contractor-invoices/${i.id}/paid`, { paid: !i.paid_at }); await reload(); })}>{i.paid_at ? "Undo paid" : "Mark paid"}</button>
+                <button type="button" title="Delete" aria-label={"Delete invoice " + i.number} onClick={guard(async () => {
+                  if (!(await confirm({ title: `Delete invoice ${i.number}?`, message: "To make it again with a different amount, change the contractor pay on the job and save.", action: "Delete" }))) return;
+                  await api("DELETE", `/api/contractor-invoices/${i.id}`); await reload();
+                })}>×</button>
+              </div>
+            ))}
+            {waiting.map((w) => (
+              <div key={"w" + w.job_id} className="task">
+                <span>{w.contractor} · {money(w.pay_pence)}<br /><small>{w.address || w.title} · waiting for their profile and bank details, then the invoice is made</small></span>
+              </div>
+            ))}
+            {!list.length && !waiting.length && <div className="empty"><b>Nothing to pay</b>An invoice appears here when a contractor presses Job done.</div>}
+          </div>
         </div>
       </div>
     </Dialog>
@@ -275,7 +324,7 @@ function JobDialog({ board, crew, jobId, reload, onClose }: { board: Board; crew
   const confirm = useConfirm();
   const isNew = jobId == null;
   const job = isNew ? undefined : board.jobs.find((j) => j.id === jobId);
-  const [f, setF] = useState(() => ({ ...BLANK, ...(job ?? {}), due_date: job?.due_date ?? "", contractor: job?.contractor_id ? String(job.contractor_id) : "", price: job?.price_pence ? (job.price_pence / 100).toFixed(2) : "" }));
+  const [f, setF] = useState(() => ({ ...BLANK, ...(job ?? {}), due_date: job?.due_date ?? "", contractor: job?.contractor_id ? String(job.contractor_id) : "", price: job?.price_pence ? (job.price_pence / 100).toFixed(2) : "", pay: job?.pay_pence ? (job.pay_pence / 100).toFixed(2) : "" }));
   const [extras, setExtras] = useState<PortalExtras | null>(null);
   useEffect(() => { if (jobId != null) api<PortalExtras>("GET", `/api/jobs/${jobId}/portal`).then(setExtras).catch(() => {}); }, [jobId]);
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF((p) => ({ ...p, [k]: e.target.value }));
@@ -299,8 +348,10 @@ function JobDialog({ board, crew, jobId, reload, onClose }: { board: Board; crew
     e?.preventDefault();
     const price_pence = f.price.trim() ? toPence(f.price) : 0;
     if (Number.isNaN(price_pence)) return toast("Enter the price in pounds, e.g. 140 or 140.00", true);
+    const pay_pence = f.pay.trim() ? toPence(f.pay) : 0;
+    if (Number.isNaN(pay_pence)) return toast("Enter the contractor pay in pounds, e.g. 90 or 90.00", true);
     const body = { title: f.title, customer_name: f.customer_name, customer_phone: f.customer_phone, customer_email: f.customer_email, address: f.address, description: f.description, due_date: f.due_date, priority: f.priority,
-      contractor_id: f.contractor ? Number(f.contractor) : null, price_pence };
+      contractor_id: f.contractor ? Number(f.contractor) : null, price_pence, pay_pence };
     if (isNew) {
       const j = await api<{ id: number }>("POST", "/api/jobs", body);
       toast("Job created");
@@ -358,7 +409,13 @@ function JobDialog({ board, crew, jobId, reload, onClose }: { board: Board; crew
             <div><label htmlFor="f-contractor">Contractor</label>
               <select id="f-contractor" value={f.contractor} onChange={set("contractor")}><option value="">Not assigned</option>{crew.filter((c) => c.approved || String(c.id) === f.contractor).map((c) => <option key={c.id} value={c.id}>{c.name || c.email}</option>)}</select></div>
             <div><label htmlFor="f-price">Price to invoice (£)</label><input id="f-price" inputMode="decimal" value={f.price} onChange={set("price")} placeholder="Invoiced when the report is uploaded" maxLength={12} /></div>
+            <div><label htmlFor="f-pay">Contractor pay (£)</label><input id="f-pay" inputMode="decimal" value={f.pay} onChange={set("pay")} placeholder="Their invoice is made at Job done" maxLength={12} />
+              {!!job?.pay_pence && extras && <small className="sub">{extras.accepted_at ? "Accepted by the contractor" : "Not accepted yet"}</small>}</div>
             <div className="full"><label htmlFor="f-description">Notes</label><textarea id="f-description" value={f.description} onChange={set("description")} maxLength={4000} rows={4} /></div>
+            {!!extras?.updates.length && (
+              <div className="full"><b>Activity and contractor notes</b>
+                <ul className="plain">{extras.updates.map((u) => <li key={u.id}>{u.text} <small className="sub">{u.author} · {fmtDay(u.created_at.slice(0, 10))}</small></li>)}</ul></div>
+            )}
           </div>
 
           {!isNew && job && (

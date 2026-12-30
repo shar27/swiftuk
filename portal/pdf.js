@@ -15,6 +15,7 @@ export function invoicePdf(inv, s, { gbp, date }) {
   const L = doc.page.margins.left, W = doc.page.width - L * 2, vat = s.vat_registered === "1";
   const bold = (t, size = 10) => doc.font("Helvetica-Bold").fontSize(size).text(t, { width: W });
   const plain = (t, opts = {}) => doc.font("Helvetica").fontSize(10).text(t, { width: W, ...opts });
+  if (s.logo) { doc.image(s.logo, L, doc.page.margins.top, { fit: [180, 70] }); doc.x = L; doc.y = doc.page.margins.top + 84; }
   bold(vat ? "VAT invoice" : "Invoice", 22); plain(inv.number || ""); doc.moveDown();
   bold(s.business_name || "");
   plain([s.business_address, s.company_number && `Company no. ${s.company_number}`, vat && s.vat_number && `VAT no. ${s.vat_number}`, s.business_email, s.business_phone].filter(Boolean).join("\n"));

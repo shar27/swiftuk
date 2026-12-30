@@ -15,6 +15,8 @@ export const PORTAL_NAME = "Property Inspections UK";
 const cols = (t) => db.prepare(`PRAGMA table_info(${t})`).all().map((c) => c.name);
 if (!cols("jobs").includes("contractor_id")) db.exec("ALTER TABLE jobs ADD COLUMN contractor_id INTEGER");
 if (!cols("jobs").includes("price_pence")) db.exec("ALTER TABLE jobs ADD COLUMN price_pence INTEGER NOT NULL DEFAULT 0");
+if (!cols("jobs").includes("pay_pence")) db.exec("ALTER TABLE jobs ADD COLUMN pay_pence INTEGER NOT NULL DEFAULT 0"); // what we pay the contractor
+if (!cols("jobs").includes("accepted_at")) db.exec("ALTER TABLE jobs ADD COLUMN accepted_at TEXT NOT NULL DEFAULT ''");
 db.exec(`
 CREATE TABLE IF NOT EXISTS portal_accounts (
   id         INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -57,6 +59,8 @@ CREATE INDEX IF NOT EXISTS idx_jobs_contractor ON jobs(contractor_id);
 CREATE INDEX IF NOT EXISTS idx_job_updates ON job_updates(job_id);
 CREATE INDEX IF NOT EXISTS idx_job_files ON job_files(job_id);
 `);
+// A contractor's notes and date changes are for the office and that contractor, never the customer.
+if (!cols("job_updates").includes("account_id")) db.exec("ALTER TABLE job_updates ADD COLUMN account_id INTEGER");
 
 // Contractors who sign themselves up wait for approval; those the admin adds (and everyone before this column) are approved.
 if (!cols("portal_accounts").includes("approved")) db.exec("ALTER TABLE portal_accounts ADD COLUMN approved INTEGER NOT NULL DEFAULT 1");
@@ -91,9 +95,18 @@ export function addContractor(b, fail) {
   if (!EMAIL.test(email)) fail("Enter the contractor's email address");
   if (name.length < 2) fail("Enter the contractor's name");
   if (db.prepare("SELECT 1 FROM portal_accounts WHERE role = 'contractor' AND email = ?").get(email)) fail("That contractor already has an account");
-  return account(Number(db.prepare("INSERT INTO portal_accounts (role, email, name, phone) VALUES ('contractor',?,?,?)").run(email, name, phone).lastInsertRowid));
+  const a = account(Number(db.prepare("INSERT INTO portal_accounts (role, email, name, phone) VALUES ('contractor',?,?,?)").run(email, name, phone).lastInsertRowid));
+  welcome(a);
+  return a;
 }
-export const approveContractor = (id) => db.prepare("UPDATE portal_accounts SET approved = 1 WHERE id = ? AND role = 'contractor'").run(id).changes > 0;
+export function approveContractor(id) {
+  const a = account(id);
+  if (a?.role !== "contractor") return false;
+  if (!a.approved) { db.prepare("UPDATE portal_accounts SET approved = 1 WHERE id = ?").run(id); welcome(a); }
+  return true;
+}
+const welcome = (a) => mail(a, "contractor_welcome", undefined, `You're set up with ${PORTAL_NAME}`,
+  ["Your contractor account is ready.", "We'll email you whenever there's a new job for you. To get your invoices made, fill in your Profile."]);
 
 /** A contractor signs themselves up. They can sign in straight away but see no jobs until approved.
  *  Answers exactly like a sign-in, so it never reveals whether the email already has an account. */
@@ -196,6 +209,8 @@ export const logout = (token) => token && db.prepare("DELETE FROM portal_session
 const STAGES = { new: "Received", quoted: "Quoted", booked: "Booked", in_progress: "In progress", done: "Complete" };
 const filesOf = (jobId, kind) => db.prepare("SELECT id, kind, filename, size, created_at FROM job_files WHERE job_id = ? AND (? IS NULL OR kind = ?) ORDER BY id").all(jobId, kind ?? null, kind ?? null).map((r) => ({ ...r }));
 const updatesOf = (jobId) => db.prepare("SELECT id, author, text, created_at FROM job_updates WHERE job_id = ? ORDER BY id DESC LIMIT 100").all(jobId).map((r) => ({ ...r }));
+const customerUpdates = (jobId) => db.prepare("SELECT id, author, text, created_at FROM job_updates WHERE job_id = ? AND account_id IS NULL ORDER BY id DESC LIMIT 100").all(jobId).map((r) => ({ ...r }));
+const notesOf = (j) => db.prepare("SELECT id, text, created_at FROM job_updates WHERE job_id = ? AND account_id = ? ORDER BY id DESC LIMIT 50").all(j.id, j.contractor_id).map((r) => ({ ...r }));
 const invoiceView = (inv) => ({ id: inv.id, number: inv.number, state: inv.state, issue_date: inv.issue_date, due_date: inv.due_date, total_pence: inv.total_pence,
   balance_pence: inv.balance_pence, link: acc.invoiceUrl(inv, process.env.BASE_URL), lines: inv.lines.map((l) => l.description) });
 
@@ -204,12 +219,12 @@ function customerJob(j) {
   const tasks = db.prepare("SELECT id, title, done FROM tasks WHERE job_id = ? ORDER BY id").all(j.id).map((t) => ({ ...t, done: !!t.done }));
   const c = j.contractor_id ? account(j.contractor_id) : null;
   return { id: j.id, title: j.title, address: j.address, description: j.description, status: j.status, stage: STAGES[j.status] || j.status, due_date: j.due_date,
-    updated_at: j.updated_at, tasks, updates: updatesOf(j.id), files: filesOf(j.id, "report"), contractor: c ? c.name : "" };
+    updated_at: j.updated_at, tasks, updates: customerUpdates(j.id), files: filesOf(j.id, "report"), contractor: c ? c.name : "" };
 }
-// Contractors see where and when, and their own photos. No customer details, no price.
+// Contractors see where and when, what we pay them, and their own photos. No customer details, no customer price.
 function contractorJob(j) {
   return { id: j.id, title: j.title, address: j.address, description: j.description, status: j.status, due_date: j.due_date,
-    photos: filesOf(j.id, "photo"), sent: !!j.photos_done_at, sent_at: j.photos_done_at };
+    pay_pence: j.pay_pence, accepted: !!j.accepted_at, notes: notesOf(j), photos: filesOf(j.id, "photo"), sent: !!j.photos_done_at, sent_at: j.photos_done_at };
 }
 const jobInvoice = (jobId) => db.prepare("SELECT id FROM invoices WHERE job_id = ? AND status != 'void' ORDER BY id DESC").get(jobId);
 
@@ -256,8 +271,56 @@ function imageExt(buf) {
   if (buf.subarray(4, 8).toString("latin1") === "ftyp" && /^(heic|heix|hevc|heim|heis|mif1|msf1)$/.test(buf.subarray(8, 12).toString("latin1"))) return "heic";
   return null;
 }
-export function uploadPhoto(a, jobId, buf, rawName, fail) {
+const needsAccept = (j, fail) => { if (j.pay_pence > 0 && !j.accepted_at) fail("Accept the job first"); };
+/** The contractor agrees to do the job for the pay shown. */
+export function acceptJob(a, jobId, fail) {
   const j = assigned(a, jobId, fail); open(j, fail);
+  if (!j.accepted_at) {
+    db.prepare("UPDATE jobs SET accepted_at = datetime('now'), updated_at = datetime('now') WHERE id = ?").run(j.id);
+  }
+  return contractorJob(db.prepare("SELECT * FROM jobs WHERE id = ?").get(j.id));
+}
+const officeNote = (a, jobId, text) => db.prepare("INSERT INTO job_updates (job_id, author, text, account_id) VALUES (?,?,?,?)").run(jobId, authorOf(a), text, a.id);
+const fresh = (id) => contractorJob(db.prepare("SELECT * FROM jobs WHERE id = ?").get(id));
+export function addNote(a, jobId, b, fail) {
+  const j = assigned(a, jobId, fail), text = String(b.text ?? "").trim();
+  if (!text) fail("Write your note first");
+  if (text.length > 2000) fail("That note is too long");
+  officeNote(a, j.id, text);
+  notify("contractor_note", getJob(j.id), { by: authorOf(a), note: text.slice(0, 600) });
+  return fresh(j.id);
+}
+export function reschedule(a, jobId, b, fail) {
+  const j = assigned(a, jobId, fail); open(j, fail);
+  const date = String(b.date ?? ""), reason = one(b.reason, 500);
+  const today = new Date().toLocaleDateString("en-CA", { timeZone: "Europe/London" });
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || new Date(date + "T00:00:00Z").toISOString().slice(0, 10) !== date) fail("Choose the new date");
+  if (date < today) fail("Choose today or a later date");
+  if (date === j.due_date) fail("That's already the date for this job");
+  db.prepare("UPDATE jobs SET due_date = ?, updated_at = datetime('now') WHERE id = ?").run(date, j.id);
+  const change = `${j.due_date || "no date"} → ${date}`;
+  officeNote(a, j.id, `Date changed: ${change}${reason ? `. ${reason}` : ""}`);
+  notify("contractor_rescheduled", getJob(j.id), { by: authorOf(a), change, note: reason });
+  return fresh(j.id);
+}
+
+/* ---------- emails to contractors ---------- */
+const mail = (a, kind, jobId, subject, lines) => send({ jobId, kind, to: a.email, subject, replyTo: acc.getSettings().business_email || undefined,
+  text: `Hello ${a.name || ""},\n\n${lines.join("\n")}\n\nOpen your dashboard: ${portalUrl("contractor")}\n\nThank you,\n${PORTAL_NAME}`,
+  html: `<div style="font-family:system-ui,Arial,sans-serif;max-width:560px;margin:auto;color:#0F172A"><p>Hello ${esc(a.name)},</p>${lines.map((l) => `<p>${esc(l)}</p>`).join("")}
+<p><a href="${esc(portalUrl("contractor"))}" style="background:#FF6A1A;color:#0B1B3A;font-weight:bold;padding:10px 16px;border-radius:6px;text-decoration:none;display:inline-block">Open your dashboard</a></p><p>Thank you,<br>${PORTAL_NAME}</p></div>` });
+/** Tell a contractor they've been given a job. No customer details. */
+export function emailAssigned(jobId) {
+  const j = db.prepare("SELECT * FROM jobs WHERE id = ?").get(jobId);
+  const a = j?.contractor_id ? account(j.contractor_id) : null;
+  if (!a?.approved || j.status === "done" || j.photos_done_at) return;
+  const date = j.due_date ? new Date(j.due_date + "T00:00:00Z").toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }) : "not set yet";
+  return mail(a, "contractor_new_job", j.id, `New job: ${j.address || j.title}`, ["You have a new job.", `Job: ${j.title}`, ...(j.address ? [`Address: ${j.address}`] : []), `Date: ${date}`,
+    ...(j.pay_pence > 0 ? [`Pay: ${acc.gbp(j.pay_pence)}`] : []), "Open your dashboard to check it, accept it, change the date or add a note."]);
+}
+
+export function uploadPhoto(a, jobId, buf, rawName, fail) {
+  const j = assigned(a, jobId, fail); open(j, fail); needsAccept(j, fail);
   const ext = imageExt(buf || Buffer.alloc(0));
   if (!ext) fail("That isn't a photo. Upload JPEG, PNG, HEIC or WebP pictures.");
   if (db.prepare("SELECT COUNT(*) n FROM job_files WHERE job_id = ? AND kind = 'photo'").get(j.id).n >= PHOTOS_PER_JOB) fail(`That's the most photos one job can take (${PHOTOS_PER_JOB})`);
@@ -272,7 +335,7 @@ export function deletePhoto(a, jobId, fileId, fail) {
 }
 /** The contractor has finished: lock the photos, move the job on and tell the office to write the report. */
 export function finishPhotos(a, jobId, fail) {
-  const j = assigned(a, jobId, fail); open(j, fail);
+  const j = assigned(a, jobId, fail); open(j, fail); needsAccept(j, fail);
   const n = db.prepare("SELECT COUNT(*) n FROM job_files WHERE job_id = ? AND kind = 'photo'").get(j.id).n;
   if (!n) fail("Add the photos first");
   db.prepare("UPDATE jobs SET photos_done_at = datetime('now'), updated_at = datetime('now') WHERE id = ?").run(j.id);
@@ -283,7 +346,7 @@ export function finishPhotos(a, jobId, fail) {
 }
 
 /* ---------- admin ---------- */
-export const adminJobExtras = (jobId) => ({ files: filesOf(jobId), updates: updatesOf(jobId), photos_done_at: db.prepare("SELECT photos_done_at FROM jobs WHERE id = ?").get(jobId)?.photos_done_at || "" });
+export const adminJobExtras = (jobId) => ({ files: filesOf(jobId), updates: updatesOf(jobId), ...(db.prepare("SELECT photos_done_at, accepted_at FROM jobs WHERE id = ?").get(jobId) || { photos_done_at: "", accepted_at: "" }) });
 /** Every photo of a job as one zip, numbered in the order they were taken (uploaded). */
 export function photosZip(jobId) {
   const rows = db.prepare("SELECT filename, data FROM job_files WHERE job_id = ? AND kind = 'photo' ORDER BY id").all(jobId);

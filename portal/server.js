@@ -18,6 +18,7 @@ import * as bookings from "./bookings.js";
 import * as square from "./square.js";
 import * as portals from "./portals.js";
 import * as cal from "./calendar.js";
+import * as ci from "./contractor-invoices.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const COOKIE = "jb_session";
@@ -89,6 +90,7 @@ const jobFields = (b, partial = false) => {
     else { const c = portals.account(Number(b.contractor_id)); if (!c || c.role !== "contractor" || !c.approved) throw new HttpError(400, "Choose an approved contractor from the list"); out.contractor_id = c.id; }
   }
   if (has("price_pence")) { const p = Number(b.price_pence || 0); if (!Number.isInteger(p) || p < 0 || p > 100_000_000) throw new HttpError(400, "Price must be a whole number of pence"); out.price_pence = p; }
+  if (has("pay_pence")) { const p = Number(b.pay_pence || 0); if (!Number.isInteger(p) || p < 0 || p > 100_000_000) throw new HttpError(400, "Contractor pay must be a whole number of pence"); out.pay_pence = p; }
   if (has("priority")) { const p = str(b.priority || "normal", 10); if (!PRIORITIES.includes(p)) throw new HttpError(400, "Bad priority"); out.priority = p; }
   return out;
 };
@@ -173,16 +175,24 @@ route("POST", "/api/jobs", (req, res, _m, b) => {
   const r = db.prepare(`INSERT INTO jobs (title, customer_name, customer_phone, customer_email, address, description, due_date, priority)
     VALUES (?,?,?,?,?,?,?,?)`).run(f.title, f.customer_name, f.customer_phone, f.customer_email, f.address, f.description, f.due_date, f.priority || "normal");
   const id = Number(r.lastInsertRowid);
+  db.prepare("UPDATE jobs SET contractor_id = ?, price_pence = ?, pay_pence = ? WHERE id = ?").run(f.contractor_id ?? null, f.price_pence || 0, f.pay_pence || 0, id);
   moveJob(id, "new", 0);
   const job = getJob(id);
   notify("job_created", job);
-  json(res, 201, job);
+  portals.emailAssigned(id);
+  json(res, 201, getJob(id));
 });
 
-route("PATCH", "/api/jobs/(\\d+)", (req, res, m, b) => {
+route("PATCH", "/api/jobs/(\\d+)", async (req, res, m, b) => {
   const id = Number(m[1]); need(id);
   const f = jobFields(b, true), keys = Object.keys(f);
+  // A different contractor or different pay has to be accepted afresh, unless the work is already done.
+  const changed = ["contractor_id", "pay_pence"].some((k) => k in f && (f[k] ?? null) !== (db.prepare("SELECT contractor_id, pay_pence FROM jobs WHERE id = ?").get(id)[k] ?? null));
+  const newContractor = f.contractor_id && f.contractor_id !== db.prepare("SELECT contractor_id FROM jobs WHERE id = ?").get(id).contractor_id;
+  if (changed && !db.prepare("SELECT photos_done_at FROM jobs WHERE id = ?").get(id).photos_done_at) { f.accepted_at = ""; keys.push("accepted_at"); }
   if (keys.length) db.prepare(`UPDATE jobs SET ${keys.map((k) => `${k} = ?`).join(", ")}, updated_at = datetime('now') WHERE id = ?`).run(...keys.map((k) => f[k]), id);
+  if ("pay_pence" in f) await ci.autoInvoice(id); // pay set after the job was finished
+  if (newContractor) portals.emailAssigned(id);
   json(res, 200, getJob(id));
 });
 
@@ -464,7 +474,7 @@ route("POST", `/api/p/${R}/verify`, (req, res, m, b) => {
 route("POST", `/api/p/${R}/logout`, (req, res, m) => { portals.logout(ptoken(req, m[1])); json(res, 200, { ok: true }, { "Set-Cookie": pcookie(m[1], "", 0) }); }, { open: true });
 route("GET", `/api/p/${R}/home`, (req, res, m) => {
   const a = pme(req, m[1]);
-  if (m[1] === "contractor") return json(res, 200, portals.contractorHome(a));
+  if (m[1] === "contractor") return json(res, 200, { ...portals.contractorHome(a), ...(a.approved ? { profile: ci.profile(a), invoices: ci.invoicesOf(a) } : {}) });
   json(res, 200, { ...portals.customerHome(a), booking: bookings.enabled() ? { pricePence: bookings.PRICE_PENCE, noticeDays: bookings.NOTICE_DAYS, frequencies: bookings.FREQUENCIES, keyMethods: bookings.KEY_METHODS, square: square.publicConfig() } : null });
 }, { open: true });
 route("GET", `/api/p/${R}/files/(\\d+)`, (req, res, m) => sendFile(res, portals.fileFor(pme(req, m[1]), Number(m[2]))), { open: true });
@@ -478,7 +488,37 @@ route("POST", "/api/p/customer/book", async (req, res, _m, b) => {
 route("POST", "/api/p/contractor/jobs/(\\d+)/photos", (req, res, m, buf) => json(res, 201, portals.uploadPhoto(pme(req, "contractor"), idOf(m), buf, q(req.url, "filename"), fail)),
   { open: true, raw: true, limit: portals.PHOTO_MAX });
 route("DELETE", "/api/p/contractor/jobs/(\\d+)/photos/(\\d+)", (req, res, m) => json(res, 200, { job: portals.deletePhoto(pme(req, "contractor"), idOf(m), Number(m[2]), fail) }), { open: true });
-route("POST", "/api/p/contractor/jobs/(\\d+)/done", (req, res, m) => json(res, 200, { job: portals.finishPhotos(pme(req, "contractor"), idOf(m), fail) }), { open: true });
+route("POST", "/api/p/contractor/jobs/(\\d+)/note", (req, res, m, b) => json(res, 200, { job: portals.addNote(pme(req, "contractor"), idOf(m), b, fail) }), { open: true, limit: 8_000 });
+route("POST", "/api/p/contractor/jobs/(\\d+)/schedule", (req, res, m, b) => json(res, 200, { job: portals.reschedule(pme(req, "contractor"), idOf(m), b, fail) }), { open: true, limit: 4_000 });
+route("POST", "/api/p/contractor/jobs/(\\d+)/accept", (req, res, m) => json(res, 200, { job: portals.acceptJob(pme(req, "contractor"), idOf(m), fail) }), { open: true });
+route("POST", "/api/p/contractor/jobs/(\\d+)/done", async (req, res, m) => {
+  const job = portals.finishPhotos(pme(req, "contractor"), idOf(m), fail);
+  await ci.autoInvoice(job.id);
+  json(res, 200, { job });
+}, { open: true });
+
+// Contractors: their profile, and their invoices to us.
+const sendPdf = (res, f) => {
+  if (!f) fail("Invoice not found", 404);
+  res.writeHead(200, { "Content-Type": "application/pdf", "Content-Disposition": `inline; filename="${f.filename}"`, "Content-Length": f.data.length, "Cache-Control": "private, no-store" });
+  res.end(f.data);
+};
+route("POST", "/api/p/contractor/profile", async (req, res, _m, b) => {
+  const a = pme(req, "contractor"), profile = ci.saveProfile(a, b, fail);
+  await ci.invoiceWaiting(a);
+  json(res, 200, { profile, invoices: ci.invoicesOf(a) });
+}, { open: true, limit: 5_000 });
+route("GET", "/api/p/contractor/logo", (req, res) => {
+  const logo = ci.logoOf(pme(req, "contractor")); if (!logo) fail("No logo yet", 404);
+  res.writeHead(200, { "Content-Type": "image/png", "Cache-Control": "private, no-store" }); res.end(Buffer.from(logo));
+}, { open: true });
+route("POST", "/api/p/contractor/logo", (req, res, _m, buf) => json(res, 200, { profile: ci.saveLogo(pme(req, "contractor"), buf, fail) }), { open: true, raw: true, limit: 1_000_000 });
+route("DELETE", "/api/p/contractor/logo", (req, res) => json(res, 200, { profile: ci.removeLogo(pme(req, "contractor")) }), { open: true });
+route("GET", "/api/p/contractor/invoices/(\\d+)/pdf", (req, res, m) => sendPdf(res, ci.pdfOf(idOf(m), pme(req, "contractor"))), { open: true });
+route("GET", "/api/contractor-invoices", (req, res) => json(res, 200, { invoices: ci.allInvoices(), waiting: ci.waiting() }));
+route("GET", "/api/contractor-invoices/(\\d+)/pdf", (req, res, m) => sendPdf(res, ci.pdfOf(idOf(m), null)));
+route("POST", "/api/contractor-invoices/(\\d+)/paid", (req, res, m, b) => { if (!ci.setPaid(idOf(m), !!b.paid)) fail("Invoice not found", 404); json(res, 200, { ok: true }); });
+route("DELETE", "/api/contractor-invoices/(\\d+)", (req, res, m) => { if (!ci.deleteInvoice(idOf(m))) fail("Invoice not found", 404); json(res, 200, { ok: true }); });
 
 /* ---------- static ---------- */
 // The admin front end is a React app built by `npm run build` into web/dist: one HTML shell for every page, plus hashed files under /assets.

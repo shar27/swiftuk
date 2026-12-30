@@ -154,10 +154,90 @@ function contractor(d) {
   if (d.pending) return app.replaceChildren(top(d.me), h("main", {}, h("div", { class: "box narrow" }, h("h1", {}, "Thanks for signing up"),
     h("p", {}, `You're signed in as ${d.me.email}. We check every new contractor before sending work, and we'll be in touch soon.`),
     h("p", { class: "muted" }, "Once you're approved, the jobs we give you will appear here."))));
-  const todo = d.jobs.filter((j) => !j.sent && j.status !== "done"), sent = d.jobs.filter((j) => j.sent || j.status === "done");
-  app.replaceChildren(top(d.me), h("main", {}, h("p", { class: "muted" }, `Signed in as ${d.me.name || d.me.email}`),
-    calendarBox(d), h("h1", {}, `Your jobs (${todo.length})`), todo.length ? todo.map(workCard) : h("div", { class: "box" }, h("p", {}, "No jobs waiting for photos.")),
-    sent.length ? [h("h1", {}, "Sent"), sent.map(workCard)] : null));
+  const waiting = (j) => !j.sent && j.status !== "done";
+  const panel = h("div", {});
+  const views = {
+    jobs: () => { const todo = d.jobs.filter(waiting), sent = d.jobs.filter((j) => !waiting(j)); return [calendarBox(d), h("h1", {}, `Your jobs (${todo.length})`), todo.length ? todo.map((j) => workCard(j, d, show)) : h("div", { class: "box" }, h("p", {}, "No jobs waiting for photos.")),
+      sent.length ? [h("h1", {}, "Sent"), sent.map((j) => workCard(j, d, show))] : null]; },
+    invoices: () => invoicesView(d),
+    profile: () => profileView(d),
+  };
+  const tabs = [["jobs", "Jobs"], ["invoices", "Invoices"], ["profile", "Profile"]].map(([id, text]) => h("button", { type: "button", role: "tab", id: `tab-${id}`, onclick: () => show(id) }, text));
+  function show(id) {
+    tab = id;
+    tabs.forEach((b) => b.setAttribute("aria-selected", String(b.id === `tab-${id}`)));
+    panel.replaceChildren(...views[id]().flat(2).filter(Boolean));
+  }
+  app.replaceChildren(top(d.me), h("main", {}, h("p", { class: "muted" }, `Signed in as ${d.me.name || d.me.email}`), h("div", { class: "tabs", role: "tablist" }, tabs), panel));
+  show(tab);
+}
+let tab = "jobs";
+const pdfLink = (i) => h("a", { href: `${API}/invoices/${i.id}/pdf`, target: "_blank", rel: "noopener" }, "View invoice");
+function invoicesView(d) {
+  return [h("h1", {}, "Your invoices"), d.invoices.length ? h("div", { class: "box" }, h("ul", { class: "plain" }, d.invoices.map((i) => h("li", { class: "row" },
+    h("span", {}, h("strong", {}, i.number), ` · ${gbp(i.total_pence)} · ${day(i.issue_date)}`, h("br"), h("span", { class: "muted" }, i.address)),
+    h("span", {}, h("span", { class: `chip ${i.paid_at ? "paid" : "due"}` }, i.paid_at ? "Paid" : "Awaiting payment"), " ", pdfLink(i))))))
+    : h("div", { class: "box" }, h("p", {}, "No invoices yet. One is made for you each time you press Job done."))];
+}
+// Whatever picture they choose is redrawn as a small PNG here, so a huge phone photo is fine.
+async function asLogo(file) {
+  const img = await createImageBitmap(file).catch(() => { throw new Error("We couldn't read that picture. Try a JPEG or PNG."); });
+  const k = Math.min(1, 600 / img.width, 300 / img.height);
+  const c = h("canvas", { width: Math.max(1, Math.round(img.width * k)), height: Math.max(1, Math.round(img.height * k)) });
+  c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+  return new Promise((done) => c.toBlob(done, "image/png"));
+}
+function profileView(d) {
+  const p = d.profile, f = {};
+  const field = (key, text, props = {}, tag = "input") => {
+    f[key] = h(tag, { id: `pf-${key}`, ...props });
+    f[key].value = p[key] || (key === "email" ? d.me.email : "");
+    return h("div", {}, h("label", { for: `pf-${key}` }, text), f[key]);
+  };
+  const logo = h("div", {});
+  const pick = h("input", { id: "pf-logo", type: "file", accept: "image/*", class: "visually-hidden" });
+  const logoMsg = h("p", { class: "err", role: "alert" });
+  const showLogo = () => logo.replaceChildren(...(d.profile.has_logo
+    ? [h("img", { class: "mylogo", src: `${API}/logo?v=${Date.now()}`, alt: "Your logo" }), h("button", { type: "button", class: "linkish", onclick: async () => {
+        try { d.profile = (await call("DELETE", "/logo")).profile; showLogo(); } catch (x) { logoMsg.textContent = x.message; } } }, "Remove logo")]
+    : [h("p", { class: "muted" }, "No logo yet (optional).")]));
+  pick.addEventListener("change", async () => {
+    const file = pick.files[0]; pick.value = ""; logoMsg.textContent = "";
+    if (!file) return;
+    try {
+      const r = await fetch(`${API}/logo`, { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: await asLogo(file) });
+      const body = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(body.error || `error ${r.status}`);
+      d.profile = body.profile; showLogo();
+    } catch (x) { logoMsg.textContent = x.message; }
+  });
+  showLogo();
+  const save = h("button", { class: "btn", type: "submit" }, "Save profile");
+  const saved = h("p", { class: "ok", role: "status" });
+  const form = h("form", { class: "box" }, h("p", { class: "muted" }, "These details go on your invoices to us, which are made for you."),
+    logo, pick, h("label", { for: "pf-logo", class: "btn alt" }, "Choose logo"), logoMsg,
+    field("business_name", "Business name (or your full name) *", { maxlength: "120", required: true }),
+    field("address", "Address *", { maxlength: "300", required: true, autocomplete: "street-address" }, "textarea"),
+    h("div", { class: "grid" }, field("email", "Email", { type: "email", maxlength: "200" }), field("phone", "Phone", { type: "tel", maxlength: "40" }),
+      field("company_number", "Company number (if a limited company)", { maxlength: "20" }), field("vat_number", "VAT number (only if VAT registered)", { maxlength: "20" })),
+    h("h2", {}, "Where we pay you"),
+    h("div", { class: "grid" }, field("bank_name", "Name on the account *", { maxlength: "100", required: true }),
+      field("sort_code", "Sort code *", { inputmode: "numeric", maxlength: "8", required: true }),
+      field("account_number", "Account number *", { inputmode: "numeric", maxlength: "8", required: true })),
+    save, saved);
+  form.addEventListener("submit", busy(save, async () => {
+    saved.textContent = "";
+    const r = await call("POST", "/profile", Object.fromEntries(Object.entries(f).map(([k, el]) => [k, el.value])));
+    d.profile = r.profile; d.invoices = r.invoices;
+    saved.textContent = "Saved.";
+  }));
+  return [h("h1", {}, "Your profile"), form];
+}
+function invoiceBox(j, d, openTab) {
+  const made = d.invoices.find((i) => i.job_id === j.id);
+  if (made) return h("p", {}, `Your invoice ${made.number} for ${gbp(made.total_pence)}: ${made.paid_at ? "paid" : "we've got it"}. `, pdfLink(made));
+  if (j.pay_pence > 0 && !d.profile.complete) return h("p", {}, "Your invoice is made as soon as you ", h("button", { type: "button", class: "linkish plainlink", onclick: () => openTab("profile") }, "fill in your profile"), ".");
+  return null;
 }
 function calendarBox(d) {
   const box = h("details", { class: "box" }, h("summary", {}, h("strong", {}, "See your jobs in your calendar")));
@@ -167,12 +247,21 @@ function calendarBox(d) {
   go.addEventListener("click", busy(go, async () => {
     const l = await call("POST", "/calendar");
     const url = h("input", { readonly: true, value: l.url, onfocus: (e) => e.target.select() });
+    // Calendars without a one-press link (Proton, Samsung and others): copy the address and add it by hand.
+    const help = h("div", { hidden: true },
+      h("p", {}, h("strong", {}, "Proton Calendar: "), "on calendar.proton.me, choose Add calendar, then Add calendar from URL, and paste the link below."),
+      h("p", {}, h("strong", {}, "Samsung Calendar: "), "it shows your Google calendars, so use the Google Calendar button, then switch that calendar on in Samsung Calendar."),
+      h("p", {}, h("strong", {}, "Anything else: "), "look for “subscribe” or “add calendar from URL” and paste the link below."));
+    const other = h("button", { class: "btn alt", type: "button", "aria-expanded": "false", onclick: () => { help.hidden = !help.hidden; other.setAttribute("aria-expanded", String(!help.hidden)); } }, "Other (Proton, Samsung…)");
+    const copy = h("button", { class: "btn alt", type: "button", onclick: async () => {
+      try { await navigator.clipboard.writeText(l.url); copy.textContent = "Copied"; } catch { url.select(); copy.textContent = "Select and copy the link above"; } } }, "Copy link");
     box.replaceChildren(h("summary", {}, h("strong", {}, "See your jobs in your calendar")),
       h("p", {}, "Choose your calendar:"),
       h("p", {}, h("a", { class: "btn", href: l.google, target: "_blank", rel: "noopener" }, "Google Calendar"), " ",
         h("a", { class: "btn alt", href: l.apple }, "Apple Calendar (iPhone, Mac)"), " ",
-        h("a", { class: "btn alt", href: l.outlook, target: "_blank", rel: "noopener" }, "Outlook")),
-      h("label", {}, "Or copy this link into any calendar app (\"subscribe by URL\")"), url,
+        h("a", { class: "btn alt", href: l.outlook, target: "_blank", rel: "noopener" }, "Outlook"), " ", other),
+      help,
+      h("label", {}, "Your calendar link"), url, copy,
       h("p", { class: "muted" }, "Keep this link private: anyone with it can see your jobs. Google can take a few hours to show changes; Apple and Outlook are quicker."));
     box.open = true;
   }));
@@ -180,23 +269,49 @@ function calendarBox(d) {
   return box;
 }
 const kb = (n) => (n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.ceil(n / 1024)} KB`);
-function workCard(j) {
+// Change the date, and notes to the office.
+function jobExtras(j, redraw) {
+  const out = [];
+  if (!j.sent && j.status !== "done") {
+    const date = h("input", { id: `rd${j.id}`, type: "date", required: true, min: new Date().toLocaleDateString("en-CA"), value: j.due_date });
+    const reason = h("input", { id: `rr${j.id}`, maxlength: "500", placeholder: "Optional" });
+    const go = h("button", { class: "btn alt", type: "submit" }, "Change date");
+    const form = h("form", {}, h("div", { class: "grid" }, h("div", {}, h("label", { for: date.id }, "New date"), date), h("div", {}, h("label", { for: reason.id }, "Reason"), reason)), go);
+    form.addEventListener("submit", busy(go, async () => redraw((await call("POST", `/jobs/${j.id}/schedule`, { date: date.value, reason: reason.value })).job)));
+    out.push(h("details", {}, h("summary", {}, "Reschedule"), form));
+  }
+  const text = h("textarea", { id: `nt${j.id}`, maxlength: "2000", required: true });
+  const add = h("button", { class: "btn alt", type: "submit" }, "Save note");
+  const form = h("form", {}, h("label", { for: text.id }, "Note for the office"), text, add);
+  form.addEventListener("submit", busy(add, async () => redraw((await call("POST", `/jobs/${j.id}/note`, { text: text.value })).job)));
+  out.push(h("details", {}, h("summary", {}, j.notes.length ? `Your notes (${j.notes.length})` : "Add a note"),
+    j.notes.length ? h("ul", { class: "plain" }, j.notes.map((n) => h("li", {}, n.text, " ", h("span", { class: "muted" }, when(n.created_at))))) : null, form));
+  return out;
+}
+function workCard(j, d, openTab) {
   const card = h("div", { class: "box" });
-  const redraw = (nj) => card.replaceWith(workCard(nj));
+  const redraw = (nj) => card.replaceWith(workCard(Object.assign(j, nj), d, openTab)); // keep the job in d current, for the other tabs
   const where = [h("div", { class: "row" }, h("h2", {}, j.address || j.title), j.sent ? h("span", { class: "chip done" }, "Sent") : j.due_date ? h("span", { class: "chip" }, day(j.due_date)) : null),
-    h("p", {}, h("strong", {}, j.title)), j.description ? h("p", { class: "muted" }, j.description) : null];
+    h("p", {}, h("strong", {}, j.title), j.pay_pence > 0 ? ` · you're paid ${gbp(j.pay_pence)}${d.profile.vat_number ? " plus VAT" : ""}` : ""), j.description ? h("p", { class: "muted" }, j.description) : null].filter(Boolean);
+  const extras = jobExtras(j, redraw);
   if (j.sent || j.status === "done") {
-    card.append(...where, h("p", { class: "ok" }, `${j.photos.length} photo${j.photos.length === 1 ? "" : "s"} sent${j.sent_at ? ` on ${day(j.sent_at)}` : ""}. Thank you.`));
+    card.append(...where, h("p", { class: "ok" }, `${j.photos.length} photo${j.photos.length === 1 ? "" : "s"} sent${j.sent_at ? ` on ${day(j.sent_at)}` : ""}. Thank you.`), ...[invoiceBox(j, d, openTab)].filter(Boolean), ...extras);
+    return card;
+  }
+  if (j.pay_pence > 0 && !j.accepted) {
+    const accept = h("button", { class: "btn", type: "button" }, "Accept job");
+    accept.addEventListener("click", busy(accept, async () => redraw((await call("POST", `/jobs/${j.id}/accept`)).job)));
+    card.append(...where, accept, ...extras);
     return card;
   }
   const list = h("ul", { class: "plain" });
   const count = h("p", { class: "muted" });
-  const done = h("button", { class: "btn", type: "button" }, "Done: send photos");
+  const done = h("button", { class: "btn", type: "button" }, "Job done");
   const show = () => {
     list.replaceChildren(...j.photos.map((p) => h("li", { class: "row" }, h("span", {}, p.filename, " ", h("span", { class: "muted" }, kb(p.size))),
       h("button", { class: "linkish", type: "button", "aria-label": `Remove ${p.filename}`, onclick: async () => {
         if (!confirm(`Remove ${p.filename}?`)) return;
-        try { j = (await call("DELETE", `/jobs/${j.id}/photos/${p.id}`)).job; show(); } catch (x) { alert(x.message); } } }, "Remove"))));
+        try { Object.assign(j, (await call("DELETE", `/jobs/${j.id}/photos/${p.id}`)).job); show(); } catch (x) { alert(x.message); } } }, "Remove"))));
     count.textContent = j.photos.length ? `${j.photos.length} photo${j.photos.length === 1 ? "" : "s"} added.` : "No photos added yet.";
     done.disabled = !j.photos.length;
   };
@@ -216,15 +331,16 @@ function workCard(j) {
         j.photos.push({ ...body, created_at: "" }); show();
       } catch (x) { failed.push(`${f.name} (${x.message})`); }
     }
-    status.textContent = failed.length ? `Couldn't upload: ${failed.join(", ")}. Try those again.` : files.length ? "All uploaded. Add more, or press Done when you've finished." : "";
+    status.textContent = failed.length ? `Couldn't upload: ${failed.join(", ")}. Try those again.` : files.length ? "All uploaded. Add more, or press Job done when you've finished." : "";
   });
   done.addEventListener("click", busy(done, async () => {
     if (!confirm(`Send ${j.photos.length} photo${j.photos.length === 1 ? "" : "s"} for ${j.address}? You can't add more after this.`)) return;
-    redraw((await call("POST", `/jobs/${j.id}/done`)).job);
+    await call("POST", `/jobs/${j.id}/done`);
+    await render(); // picks up the invoice just made
   }));
   show();
-  card.append(...where, h("p", {}, "Add the photos from your visit (you can pick lots at once), then press Done. We write the report."),
-    pick, add, status, count, list, done);
+  card.append(...where, h("p", {}, "Add the photos from your visit (you can pick lots at once), then press Job done. We write the report."),
+    pick, add, status, count, list, done, ...extras);
   return card;
 }
 

@@ -45,7 +45,7 @@ ${link ? `<p style="margin-top:18px"><a href="${esc(link)}" style="background:#1
 /** Alert YOU (NOTIFY_TO) about something that happened. Fire-and-forget. */
 export function notify(event, job, extra = {}) {
   const c = cfg();
-  if (event !== "lead_created" && event !== "report_uploaded" && event !== "contractor_signup" && event !== "photos_in" && !c.events.includes(event)) return;   // new leads and contractor reports always alert you
+  if (event !== "lead_created" && event !== "report_uploaded" && event !== "contractor_signup" && event !== "photos_in" && event !== "contractor_invoice" && event !== "contractor_note" && event !== "contractor_rescheduled" && !c.events.includes(event)) return;   // new leads and contractor reports always alert you
   const j = (job.title || job.service || "Enquiry") + ((job.customer_name || job.name) ? ` (${job.customer_name || job.name})` : "");
   const map = {
     job_created: [`New job: ${j}`, "A new job was created", [["Job", job.title], ["Customer", job.customer_name], ["Phone", job.customer_phone], ["Address", job.address], ["Priority", job.priority], ["Due", job.due_date]]],
@@ -53,6 +53,9 @@ export function notify(event, job, extra = {}) {
     job_moved: [`Job moved to ${STATUS_LABELS[job.status]}: ${j}`, `Job moved: ${STATUS_LABELS[extra.from]} → ${STATUS_LABELS[job.status]}`, [["Job", job.title], ["Customer", job.customer_name]]],
     task_added: [`Task added on ${j}`, "New task added", [["Job", job.title], ["Task", extra.task?.title], ["Due", extra.task?.due_date]]],
     photos_in: [`Photos in, report needed: ${j}`, "A contractor finished a visit. Download the photos from the job and send the report.", [["Job", job.title], ["Address", job.address], ["Contractor", extra.by], ["Photos", String(extra.count)]]],
+    contractor_invoice: [`Contractor invoice ${extra.number}: ${extra.amount}`, "A contractor finished a job, so their invoice is ready to pay. Open it in Jobs → To pay.", [["From", extra.by], ["Amount", extra.amount], ["Job", job.title], ["Address", job.address]]],
+    contractor_note: [`Contractor note: ${j}`, "A contractor added a note to a job", [["Job", job.title], ["Address", job.address], ["Contractor", extra.by], ["Note", extra.note]]],
+    contractor_rescheduled: [`Job rescheduled: ${j}`, "A contractor changed the date of a job. The customer has not been told.", [["Job", job.title], ["Address", job.address], ["Contractor", extra.by], ["Date", extra.change], ["Reason", extra.note]]],
     contractor_signup: [`New contractor sign-up: ${job.name || job.email}`, "A contractor signed up. Approve them in Jobs → Contractors before assigning work.", [["Name", job.name], ["Email", job.email], ["Phone", job.phone], ["Trade", job.service]]],
     report_uploaded: [`Report uploaded: ${j}`, "A contractor finished a job", [["Job", job.title], ["Address", job.address], ["Contractor", extra.by], ["Invoice", extra.invoice], ["Needs you", extra.problem]]],
     task_completed: [`Task completed on ${j}`, "Task completed", [["Job", job.title], ["Task", extra.task?.title], ["Tasks done", extra.progress]]],

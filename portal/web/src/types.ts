@@ -3,7 +3,7 @@ export interface JobReport { id: number; filename: string; iteration: number; da
 export interface Job {
   id: number; title: string; customer_name: string; customer_phone: string; customer_email: string; address: string;
   description: string; due_date: string | null; priority: string; status: string; tasks: Task[]; reports?: JobReport[];
-  contractor_id?: number | null; price_pence?: number; contractor_name?: string; report_files?: number; last_update?: string; photos?: number; photos_done?: boolean;
+  contractor_id?: number | null; price_pence?: number; pay_pence?: number; contractor_name?: string; report_files?: number; last_update?: string; photos?: number; photos_done?: boolean;
 }
 export interface Board { jobs: Job[]; statuses: string[]; emailEnabled: boolean; notifyTo: string }
 export interface EmailLogRow { status: string; subject: string; to_addr: string; created_at: string; detail?: string }
@@ -51,4 +51,6 @@ export interface Lead {
 export interface LeadList { leads: Lead[]; counts: Record<string, number>; statuses: string[]; sources: string[] }
 export interface OutreachStatus { ready: boolean; sender: string; reply_to: string; per_day: number; sent_today: number; due: number; followups: boolean; ai: boolean; gaps: number[] }
 export interface Contractor { id: number; email: string; name: string; phone: string; trade: string; approved: number; open_jobs: number }
-export interface PortalExtras { photos_done_at: string; files: { id: number; kind: string; filename: string; size: number; created_at: string }[]; updates: { id: number; author: string; text: string; created_at: string }[] }
+export interface ContractorInvoice { id: number; job_id: number; number: string; from_name: string; address: string; issue_date: string; total_pence: number; paid_at: string }
+export interface Payables { invoices: ContractorInvoice[]; waiting: { job_id: number; address: string; title: string; pay_pence: number; contractor: string }[] }
+export interface PortalExtras { photos_done_at: string; accepted_at: string; files: { id: number; kind: string; filename: string; size: number; created_at: string }[]; updates: { id: number; author: string; text: string; created_at: string }[] }

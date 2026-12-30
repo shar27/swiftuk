@@ -237,3 +237,74 @@ test("the admin board shows each job's contractor and whether the report is in",
   const j = r.jobs.find((x) => x.id === jobId);
   assert.equal(j.contractor_name, "Sam Fixer"); assert.ok(j.report_files >= 1); assert.equal(j.photos, 2); assert.equal(j.photos_done, true);
 });
+
+test("contractor accepts a job, presses Job done, and their invoice to us appears to be paid", async () => {
+  const k = browser("10.0.0.40"), other = browser("10.0.0.41"), boss = portals.addContractor({ name: "Pat Plumb", email: "pat@trade.test" }, fail);
+  portals.addContractor({ name: "Nosy", email: "nosy@trade.test" }, fail);
+  await signIn(k, "contractor", "pat@trade.test"); await signIn(other, "contractor", "nosy@trade.test");
+  const office = await import("../contractor-invoices.js");
+  const job = (pay) => Number(db.prepare("INSERT INTO jobs (title, address, contractor_id, price_pence, pay_pence, status) VALUES ('Visit', '3 Mill Lane', ?, 20000, ?, 'booked')").run(boss.id, pay).lastInsertRowid);
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhWpVXQAAAABJRU5ErkJggg==", "base64");
+  const finish = async (id) => {
+    assert.equal((await k("POST", `/api/p/contractor/jobs/${id}/photos?filename=a.png`, png, "application/octet-stream")).status, 201);
+    assert.equal((await k("POST", `/api/p/contractor/jobs/${id}/done`)).status, 200);
+  };
+  const id = job(9050);
+  assert.equal((await k("POST", `/api/p/contractor/jobs/${id}/done`)).status, 400, "must accept first");
+  assert.equal((await other("POST", `/api/p/contractor/jobs/${id}/accept`)).status, 404);
+  assert.equal((await k("POST", `/api/p/contractor/jobs/${id}/accept`)).status, 200);
+
+  // No profile yet: the job waits, then the invoice is made when they save it.
+  await finish(id);
+  assert.equal(office.waiting().filter((w) => w.job_id === id).length, 1);
+  const details = { business_name: "Pat Plumbing", address: "1 Pipe Road\nLeeds", bank_name: "P Plumb", sort_code: "112233", account_number: "12345678", vat_number: "GB123456789" };
+  assert.equal((await k("POST", "/api/p/contractor/profile", { ...details, sort_code: "12" })).status, 400);
+  assert.equal((await k("POST", "/api/p/contractor/logo", png, "application/octet-stream")).status, 200);
+  assert.equal((await k("POST", "/api/p/contractor/logo", Buffer.from("<svg/>"), "application/octet-stream")).status, 400);
+  emails = [];
+  const saved = await (await k("POST", "/api/p/contractor/profile", details)).json();
+  assert.equal(saved.profile.sort_code, "11-22-33");
+  assert.equal(saved.invoices.length, 1);
+  const invoice = saved.invoices[0];
+  assert.equal(invoice.total_pence, 10860, "pay plus VAT, not the customer price"); assert.equal(invoice.number, "INV-001");
+  assert.ok(emails.some((e) => /Contractor invoice INV-001/.test(e.subject)));
+  assert.equal(office.waiting().filter((w) => w.job_id === id).length, 0);
+  assert.equal(await office.autoInvoice(id), false, "a job is invoiced once");
+
+  // With a profile it happens at Job done.
+  const next = job(5000);
+  await k("POST", `/api/p/contractor/jobs/${next}/accept`); await finish(next);
+  const home = await (await k("GET", "/api/p/contractor/home")).json();
+  assert.equal(home.invoices.length, 2); assert.equal(home.invoices[0].number, "INV-002");
+
+  const pdf = await k("GET", `/api/p/contractor/invoices/${invoice.id}/pdf`);
+  assert.equal(Buffer.from(await pdf.arrayBuffer()).subarray(0, 5).toString(), "%PDF-");
+  assert.equal((await other("GET", `/api/p/contractor/invoices/${invoice.id}/pdf`)).status, 404);
+  assert.equal((await other("GET", "/api/contractor-invoices")).status, 401, "contractors can't use the office list");
+});
+
+test("a new job emails the contractor, who can reschedule and leave a note the customer never sees", async () => {
+  const k = browser("10.0.0.50"), cust = browser("10.0.0.51"), ray = portals.addContractor({ name: "Ray Roofer", email: "ray@trade.test" }, fail);
+  await signIn(k, "contractor", "ray@trade.test"); await signIn(cust, "customer", "lee@example.org");
+  const auth = await import("../auth.js");
+  await auth.createUser({ username: "office2", email: "office2@test.test", password: "correct horse battery staple 9" });
+  const office = browser("10.0.0.52");
+  emails = [];
+  const { challenge } = await (await office("POST", "/api/login", { username: "office2", password: "correct horse battery staple 9" })).json();
+  assert.equal((await office("POST", "/api/login/verify", { challenge, code: codeFor("office2@test.test") })).status, 200);
+  emails = [];
+  const made = await (await office("POST", "/api/jobs", { title: "Roof check", address: "4 Slate Row", customer_email: "lee@example.org", customer_phone: "07000 111222", contractor_id: ray.id, pay_pence: 7500, price_pence: 15000 })).json();
+  assert.equal(made.contractor_id, ray.id); assert.equal(made.pay_pence, 7500); assert.equal(made.price_pence, 15000);
+  const email = emails.find((e) => /New job: 4 Slate Row/.test(e.subject));
+  assert.ok(email && [].concat(email.to).includes("ray@trade.test"));
+  assert.match(email.text, /Pay: £75\.00/); assert.match(email.text, /contractor\.test/); assert.ok(!/07000|150\.00|lee@/.test(email.text));
+  const url = `/api/p/contractor/jobs/${made.id}`;
+  assert.equal((await k("POST", `${url}/schedule`, { date: "2020-01-01" })).status, 400);
+  assert.equal((await k("POST", `${url}/schedule`, { date: "2099-02-30" })).status, 400);
+  assert.equal((await (await k("POST", `${url}/schedule`, { date: "2099-03-02", reason: "Van repair" })).json()).job.due_date, "2099-03-02");
+  const noted = await (await k("POST", `${url}/note`, { text: "Gate code needed" })).json();
+  assert.equal(noted.job.notes.length, 2);
+  assert.ok(emails.some((e) => /Job rescheduled/.test(e.subject)) && emails.some((e) => /Contractor note/.test(e.subject)));
+  const seen = await (await cust("GET", "/api/p/customer/home")).text();
+  assert.ok(!/Gate code|Van repair/.test(seen)); assert.match(seen, /2099-03-02/);
+});
