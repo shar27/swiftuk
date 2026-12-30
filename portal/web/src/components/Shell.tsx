@@ -13,6 +13,7 @@ const ICONS = {
   acc: "M3 20h18M5 20V10M9.5 20V10M14.5 20V10M19 20V10M12 3l9 5H3z",
   quotes: "M14 3H6a2 2 0 00-2 2v14a2 2 0 002 2h12a2 2 0 002-2V9zM14 3v6h6M9 13h6M9 17h4",
   people: "M9 11a4 4 0 100-8 4 4 0 000 8zM2 21a7 7 0 0114 0M16 4a3.5 3.5 0 010 7M18 14a6 6 0 014 7",
+  company: "M4 21V4a1 1 0 011-1h9a1 1 0 011 1v17M15 9h4a1 1 0 011 1v11M2 21h20M8 7h3M8 11h3M8 15h3",
   web: "M12 3a9 9 0 100 18 9 9 0 000-18zM3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9S9.5 5.7 12 3z",
   out: "M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4M16 17l5-5-5-5M21 12H9",
   plus: "M12 5v14M5 12h14",
@@ -59,7 +60,7 @@ export function RequireAuth({ children }: { children: ReactNode }) {
   return <AuthContext.Provider value={{ user }}>{children}</AuthContext.Provider>;
 }
 
-const NAV: [IconName, string, string][] = [["jobs", "Jobs", "/"], ["insp", "Inspections", "/inspections"], ["people", "Contractors", "/contractors"], ["leads", "Leads", "/leads"], ["quotes", "Quotes", "/quotes"], ["acc", "Accounting", "/accounting"]];
+const NAV: [IconName, string, string][] = [["jobs", "Jobs", "/"], ["insp", "Inspections", "/inspections"], ["people", "Contractors", "/contractors"], ["leads", "Leads", "/leads"], ["quotes", "Quotes", "/quotes"], ["acc", "Accounting", "/accounting"], ["company", "Company", "/company"]];
 
 /** Page frame: sidebar, title bar, then the page's own <main>. */
 export function Shell({ title, sub, actions, tabs, banner, children }: { title: string; sub?: string; actions?: ReactNode; tabs?: ReactNode; banner?: ReactNode; children: ReactNode }) {

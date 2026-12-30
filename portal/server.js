@@ -25,6 +25,7 @@ import * as visits from "./visits.js";
 import * as documents from "./documents.js";
 import * as history from "./history.js";
 import * as quotes from "./quotes.js";
+import * as company from "./company.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const COOKIE = "jb_session";
@@ -301,6 +302,16 @@ route("PATCH", "/api/acc/transactions/(\\d+)", (req, res, m, b) => { acc.updateT
 route("DELETE", "/api/acc/transactions/(\\d+)", (req, res, m) => { if (!acc.deleteTransaction(idOf(m), fail)) fail("Transaction not found", 404); json(res, 200, { ok: true }); });
 route("POST", "/api/acc/transactions/import", (req, res, _m, b) => json(res, 200, acc.importTransactions(b.rows, fail)), { limit: 2_000_000 });
 
+const companyView = (record, error = "") => { const s = acc.getSettings(); return { record, error, source: company.url(record?.number || s.company_number || company.DEFAULT_NUMBER), settings: s }; };
+route("GET", "/api/company", async (req, res) => {
+  let record = company.saved(), error = "";
+  if (!record) try { record = await company.refresh(acc.getSettings().company_number || company.DEFAULT_NUMBER); } catch (e) { error = e.message; }
+  json(res, 200, companyView(record, error));
+});
+route("POST", "/api/company/refresh", async (req, res) => {
+  let record; try { record = await company.refresh(acc.getSettings().company_number || company.DEFAULT_NUMBER); } catch (e) { fail(e.message, 502); }
+  json(res, 200, companyView(record));
+});
 route("GET", "/api/quotes", (req, res) => json(res, 200, { ai: assist.available(), sales: quotes.sales() }));
 route("POST", "/api/quotes/ask", async (req, res, _m, b) => {
   const question = String(b?.question || "").trim().slice(0, 500);
@@ -583,7 +594,7 @@ route("POST", "/api/square/sync", async (req, res) => {
 /* ---------- static ---------- */
 // The admin front end is a React app built by `npm run build` into web/dist: one HTML shell for every page, plus hashed files under /assets.
 const DIST = process.env.WEB_DIST || path.join(here, "web", "dist");
-const APP_PAGES = new Set(["/", "/index.html", "/login", "/inspections", "/leads", "/quotes", "/contractors", "/accounting"]);
+const APP_PAGES = new Set(["/", "/index.html", "/login", "/inspections", "/leads", "/quotes", "/contractors", "/company", "/accounting"]);
 // Served to the public invoice page (rendered by accounting.js), so they stay as plain files.
 const PUBLIC_FILES = { "/invoice.css": "invoice.css", "/invoice.js": "invoice.js", "/invoice-pay.js": "invoice-pay.js", "/portal.css": "portal.css", "/portal.js": "portal.js", "/logo.svg": "logo.svg", "/invoice-view.css": "invoice-view.css",
   "/sw.js": "sw.js", "/app-192.png": "app-192.png", "/app-512.png": "app-512.png", "/app-touch.png": "app-touch.png" };

@@ -5,6 +5,7 @@ import { ConfirmProvider } from "./components/Dialog";
 import { RequireAuth } from "./components/Shell";
 import { BASE } from "./lib";
 import AccountingPage from "./pages/Accounting";
+import CompanyPage from "./pages/Company";
 import ContractorsPage from "./pages/Contractors";
 import InspectionsPage from "./pages/Inspections";
 import JobsPage from "./pages/Jobs";
@@ -24,6 +25,7 @@ createRoot(document.getElementById("root")!).render(
             <Route element={<RequireAuth><Outlet /></RequireAuth>}>
               <Route path="/" element={<JobsPage />} />
               <Route path="/inspections" element={<InspectionsPage />} />
+              <Route path="/company" element={<CompanyPage />} />
               <Route path="/contractors" element={<ContractorsPage />} />
               <Route path="/leads" element={<LeadsPage />} />
               <Route path="/quotes" element={<QuotesPage />} />
