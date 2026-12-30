@@ -40,6 +40,7 @@ CREATE TABLE IF NOT EXISTS contractor_invoices (
 `);
 // What's on the invoice, for showing it on screen. Saved with the PDF, so both always say the same.
 if (!db.prepare("PRAGMA table_info(contractor_invoices)").all().some((c) => c.name === "data")) db.exec("ALTER TABLE contractor_invoices ADD COLUMN data TEXT NOT NULL DEFAULT ''");
+if (!db.prepare("PRAGMA table_info(contractor_invoices)").all().some((c) => c.name === "paid_by")) db.exec("ALTER TABLE contractor_invoices ADD COLUMN paid_by TEXT NOT NULL DEFAULT ''"); // 'office' or 'contractor'
 
 const FIELDS = { business_name: 120, address: 300, email: 200, phone: 40, company_number: 20, vat_number: 20, bank_name: 100, sort_code: 8, account_number: 8 };
 const NEEDED = ["business_name", "address", "bank_name", "sort_code", "account_number"];
@@ -86,7 +87,7 @@ export function saveLogo(a, buf, fail) {
 export const logoOf = (a) => row(a.id)?.logo || null;
 export function removeLogo(a) { db.prepare("UPDATE contractor_profiles SET logo = NULL WHERE account_id = ?").run(a.id); return profile(a); }
 
-const COLS = "id, job_id, number, from_name, address, issue_date, total_pence, paid_at";
+const COLS = "id, job_id, number, from_name, address, issue_date, total_pence, paid_at, paid_by";
 export const invoicesOf = (a) => db.prepare(`SELECT ${COLS} FROM contractor_invoices WHERE account_id = ? ORDER BY id DESC`).all(a.id).map((r) => ({ ...r }));
 
 /** The next number to suggest: one more than the last one's trailing digits, keeping its style. */
@@ -162,5 +163,14 @@ export function viewOf(id, a, css) {
 <b>How to pay</b><p>${esc(f.payment_details)}</p>`);
 }
 export const allInvoices = () => db.prepare(`SELECT ${COLS} FROM contractor_invoices ORDER BY (paid_at != ''), id DESC`).all().map((r) => ({ ...r }));
-export const setPaid = (id, paid) => db.prepare("UPDATE contractor_invoices SET paid_at = CASE WHEN ? THEN datetime('now') ELSE '' END WHERE id = ?").run(paid ? 1 : 0, id).changes > 0;
+const mark = (id, paid, by) => db.prepare("UPDATE contractor_invoices SET paid_at = CASE WHEN ? THEN datetime('now') ELSE '' END, paid_by = ? WHERE id = ?").run(paid ? 1 : 0, paid ? by : "", id).changes > 0;
+export const setPaid = (id, paid) => mark(id, paid, "office");
+/** A contractor says they've been paid (or takes that back). They can't undo a payment the office recorded. */
+export function contractorPaid(a, id, paid, fail) {
+  const r = db.prepare("SELECT account_id, paid_at, paid_by FROM contractor_invoices WHERE id = ?").get(id);
+  if (!r || r.account_id !== a.id) fail("Invoice not found", 404);
+  if (r.paid_at && r.paid_by !== "contractor") fail("We've already recorded this as paid");
+  mark(id, paid, "contractor");
+  return invoicesOf(a);
+}
 export const deleteInvoice = (id) => db.prepare("DELETE FROM contractor_invoices WHERE id = ?").run(id).changes > 0;

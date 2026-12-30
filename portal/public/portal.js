@@ -36,8 +36,33 @@ const busy = (btn, fn) => async (e) => {
 const brand = () => h("span", { class: "brand" }, h("img", { src: `${base}/logo.svg`, alt: "", width: "42", height: "42" }),
   h("span", {}, h("b", {}, name.replace(/ UK$/, "")), h("small", {}, "UK")),
   h("span", { class: "area" }, role === "customer" ? "Your account" : "Contractors"));
-const top = (me) => h("header", { class: "top" }, h("div", {}, brand(),
-  me ? h("button", { type: "button", onclick: async () => { await call("POST", "/logout"); location.reload(); } }, "Sign out") : null));
+/* ---------- install as a phone app ---------- */
+navigator.serviceWorker?.register(`${base}/sw.js`).catch(() => {});
+let installPrompt = null; // Android and desktop Chrome offer a real install button; iPhones only have the Share menu.
+addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); installPrompt = e; });
+async function addToPhone() {
+  if (installPrompt) { installPrompt.prompt(); await installPrompt.userChoice; installPrompt = null; return; }
+  alert(/iPhone|iPad|iPod/.test(navigator.userAgent) ? "On your iPhone: open this page in Safari, tap the Share button, then “Add to Home Screen”."
+    : "Open your browser's menu (⋮), then choose “Add to Home screen” or “Install app”.");
+}
+
+const signOut = async () => { await call("POST", "/logout"); location.reload(); };
+// With pages, phones also get a ☰ menu, so nothing depends on fitting tabs across a small screen.
+function top(me, pages = [], go) {
+  const bar = h("div", {}, brand());
+  const header = h("header", { class: "top" }, bar);
+  if (!me) return header;
+  bar.append(h("button", { type: "button", class: pages.length ? "wide" : null, onclick: signOut }, "Sign out"));
+  if (!pages.length) return header;
+  const item = (text, run) => h("button", { type: "button", onclick: () => { open(false); run(); } }, text);
+  const menu = h("nav", { id: "menu", class: "menu", hidden: true, "aria-label": "Menu" },
+    pages.map(([id, text]) => item(text, () => go(id))), item("Add to your phone", addToPhone), item("Sign out", signOut));
+  const burger = h("button", { type: "button", class: "burger", "aria-label": "Menu", "aria-controls": "menu", "aria-expanded": "false", onclick: () => open(menu.hidden) }, "☰");
+  function open(yes) { menu.hidden = !yes; burger.setAttribute("aria-expanded", String(yes)); }
+  bar.append(burger);
+  header.append(menu);
+  return header;
+}
 
 /* ---------- sign in ---------- */
 const googleButton = (text) => google ? [h("a", { class: "btn google", href: `${API}/google` }, text), h("p", { class: "or" }, "or")] : [];
@@ -159,26 +184,38 @@ function contractor(d) {
   const views = {
     jobs: () => { const todo = d.jobs.filter(waiting), sent = d.jobs.filter((j) => !waiting(j)); return [calendarBox(d), h("h1", {}, `Your jobs (${todo.length})`), todo.length ? todo.map((j) => workCard(j, d, show)) : h("div", { class: "box" }, h("p", {}, "No jobs waiting for photos.")),
       sent.length ? [h("h1", {}, "Sent"), sent.map((j) => workCard(j, d, show))] : null]; },
-    invoices: () => invoicesView(d),
+    invoices: () => invoicesView(d, show),
     profile: () => profileView(d),
   };
-  const tabs = [["jobs", "Jobs"], ["invoices", "Invoices"], ["profile", "Profile"]].map(([id, text]) => h("button", { type: "button", role: "tab", id: `tab-${id}`, onclick: () => show(id) }, text));
+  const pages = [["jobs", "Jobs"], ["invoices", "Invoices"], ["profile", "Profile"]];
+  const tabs = pages.map(([id, text]) => h("button", { type: "button", role: "tab", id: `tab-${id}`, onclick: () => show(id) }, text));
   function show(id) {
     tab = id;
     tabs.forEach((b) => b.setAttribute("aria-selected", String(b.id === `tab-${id}`)));
     panel.replaceChildren(...views[id]().flat(2).filter(Boolean));
   }
-  app.replaceChildren(top(d.me), h("main", {}, h("p", { class: "muted" }, `Signed in as ${d.me.name || d.me.email}`), h("div", { class: "tabs", role: "tablist" }, tabs), panel));
+  app.replaceChildren(top(d.me, pages, show), h("main", {}, h("p", { class: "muted" }, `Signed in as ${d.me.name || d.me.email}`), h("div", { class: "tabs", role: "tablist" }, tabs), panel));
   show(tab);
 }
 let tab = "jobs";
 const pdfLink = (i) => h("a", { href: `${API}/invoices/${i.id}/pdf`, download: true }, "Download PDF");
 const preview = (i) => h("iframe", { class: "invoice", src: `${API}/invoices/${i.id}/view`, title: `Invoice ${i.number}`, loading: "lazy" });
-function invoicesView(d) {
+// "I've been paid" takes it off the office's to-pay list. Only their own mark can be undone.
+function paidButton(i, d, openTab) {
+  if (i.paid_at && i.paid_by !== "contractor") return null;
+  const b = h("button", { class: "btn alt", type: "button" }, i.paid_at ? "Undo paid" : "Mark as paid");
+  b.addEventListener("click", busy(b, async () => {
+    if (!i.paid_at && !confirm(`Have you received ${gbp(i.total_pence)} for invoice ${i.number}?`)) return;
+    d.invoices = (await call("POST", `/invoices/${i.id}/paid`, { paid: !i.paid_at })).invoices;
+    openTab("invoices");
+  }));
+  return b;
+}
+function invoicesView(d, openTab) {
   return [h("h1", {}, "Your invoices"), d.invoices.length ? d.invoices.map((i) => h("div", { class: "box" },
     h("div", { class: "row" }, h("span", {}, h("strong", {}, i.number), ` · ${gbp(i.total_pence)} · ${day(i.issue_date)}`),
       h("span", {}, h("span", { class: `chip ${i.paid_at ? "paid" : "due"}` }, i.paid_at ? "Paid" : "Awaiting payment"), " ", pdfLink(i))),
-    preview(i)))
+    preview(i), paidButton(i, d, openTab)))
     : h("div", { class: "box" }, h("p", {}, "No invoices yet. One is made for you each time you press Job done."))];
 }
 // Whatever picture they choose is redrawn as a small PNG here, so a huge phone photo is fine.

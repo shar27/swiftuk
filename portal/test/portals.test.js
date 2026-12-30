@@ -154,6 +154,11 @@ test("each portal host serves only its own page and API", async () => {
   for (const host of ["customer.test", "contractor.test"])
     for (const [, url] of (await (await get(host, "/")).text()).matchAll(/(?:href|src)="(\/[^"]+)"/g)) assert.equal((await get(host, url)).status, 200, `${host}${url}`);
   assert.equal((await get("contractor.test", "/logo.svg")).status, 200);
+  for (const host of ["customer.test", "contractor.test"]) {
+    const role = host.split(".")[0], app = JSON.parse(await (await get(host, `/${role}.webmanifest`)).text());
+    assert.equal(app.start_url, "/"); assert.equal(app.display, "standalone");
+    for (const url of ["/sw.js", ...app.icons.map((i) => i.src)]) assert.equal((await get(host, url)).status, 200, `${host}${url}`);
+  }
   // Through the Cloudflare Worker: the host arrives in X-Portal-Host.
   const viaWorker = await new Promise((ok) => http.get(base + "/api/board", { headers: { "X-Portal-Host": "contractor.test" } }, (r) => { r.resume(); ok(r.statusCode); }));
   assert.equal(viaWorker, 404, "the admin API isn't reachable through the contractor address");
@@ -284,6 +289,14 @@ test("contractor accepts a job, presses Job done, and their invoice to us appear
   assert.match(view.headers.get("content-security-policy"), /frame-ancestors 'self'/);
   assert.match(await view.text(), /Pat Plumbing[\s\S]*Bill to[\s\S]*Test Co/);
   assert.equal((await other("GET", `/api/p/contractor/invoices/${invoice.id}/view`)).status, 404);
+
+  const mine = `/api/p/contractor/invoices/${invoice.id}/paid`;
+  assert.equal((await other("POST", mine, { paid: true })).status, 404);
+  const marked = (await (await k("POST", mine, { paid: true })).json()).invoices.find((i) => i.id === invoice.id);
+  assert.equal(marked.paid_by, "contractor"); assert.ok(marked.paid_at);
+  assert.equal((await k("POST", mine, { paid: false })).status, 200, "their own mark can be undone");
+  office.setPaid(invoice.id, true);
+  assert.equal((await k("POST", mine, { paid: false })).status, 400, "but not ours");
   assert.equal((await other("GET", "/api/contractor-invoices")).status, 401, "contractors can't use the office list");
 });
 

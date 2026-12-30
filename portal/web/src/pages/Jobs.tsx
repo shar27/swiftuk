@@ -259,7 +259,7 @@ function ToPayDialog({ payables, reload, onClose }: { payables: Payables | null;
             {list.map((i) => (
               <div key={i.id}>
               <div className="task">
-                <span>{i.from_name} · {i.number} · {money(i.total_pence)} · {fmtDay(i.issue_date)}<br /><small>{i.paid_at ? "Paid" : "Need to pay"} · {i.address}</small></span>
+                <span>{i.from_name} · {i.number} · {money(i.total_pence)} · {fmtDay(i.issue_date)}<br /><small>{i.paid_at ? (i.paid_by === "contractor" ? "Paid (marked by contractor)" : "Paid") : "Need to pay"} · {i.address}</small></span>
                 <a className="btn" href={`${BASE}/api/contractor-invoices/${i.id}/pdf`} download>Download</a>
                 <button type="button" className={"btn" + (i.paid_at ? "" : " primary")} onClick={guard(async () => { await api("POST", `/api/contractor-invoices/${i.id}/paid`, { paid: !i.paid_at }); await reload(); })}>{i.paid_at ? "Undo paid" : "Mark paid"}</button>
                 <button type="button" title="Delete" aria-label={"Delete invoice " + i.number} onClick={guard(async () => {
