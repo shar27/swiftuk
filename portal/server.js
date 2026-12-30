@@ -518,7 +518,7 @@ export const server = http.createServer(async (req, res) => {
     if (onPortalHost) {
       // Its own host: the portal page at the root, its API and files, nothing of the admin.
       if (pathname === "/") { if (req.method !== "GET") throw new HttpError(404, "Not found"); return portalPage(res, onPortalHost, ""); }
-      const ok = pathname.startsWith(`/api/p/${onPortalHost}/`) || pathname === "/portal.css" || pathname === "/portal.js" || (onPortalHost === "contractor" && pathname.startsWith("/cal/")); // invoice links point at BASE_URL, so they open on the main address
+      const ok = pathname.startsWith(`/api/p/${onPortalHost}/`) || pathname === "/portal.css" || pathname === "/portal.js" || pathname === "/logo.svg" || (onPortalHost === "contractor" && pathname.startsWith("/cal/")); // invoice links point at BASE_URL, so they open on the main address
       if (!ok) throw new HttpError(404, "Not found");
     } else if (BASE) {
       if (pathname === BASE) { res.writeHead(302, { Location: BASE + "/" }); return res.end(); }
