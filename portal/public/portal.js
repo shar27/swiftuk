@@ -197,16 +197,21 @@ function contractor(d) {
     jobs: () => { const todo = d.jobs.filter(waiting), sent = d.jobs.filter((j) => !waiting(j)); return [calendarBox(d), h("h1", {}, `Your jobs (${todo.length})`), todo.length ? todo.map((j) => workCard(j, d, show)) : h("div", { class: "box" }, h("p", {}, "No jobs waiting for photos.")),
       sent.length ? [h("h1", {}, "Sent"), sent.map((j) => workCard(j, d, show))] : null]; },
     invoices: () => invoicesView(d, show),
-    profile: () => profileView(d),
+    profile: () => profileView(d, showProgress),
   };
   const pages = [["jobs", "Jobs"], ["invoices", "Invoices"], ["profile", "Profile"]];
   const tabs = pages.map(([id, text]) => h("button", { type: "button", role: "tab", id: `tab-${id}`, onclick: () => show(id) }, text));
+  const progressBox = h("div", {});
+  const showProgress = () => progressBox.replaceChildren(...(d.profile.percent < 100 ? [h("div", { class: "box" },
+    h("strong", {}, `Profile incomplete: ${d.profile.percent}%`), h("progress", { max: "100", value: d.profile.percent, "aria-label": "Profile completed" }),
+    h("p", { class: "muted" }, `Still needed: ${d.profile.missing.join(", ")}.`), h("button", { type: "button", class: "btn alt", onclick: () => show("profile") }, "Complete my profile"))] : []));
   function show(id) {
     tab = id;
+    showProgress();
     tabs.forEach((b) => b.setAttribute("aria-selected", String(b.id === `tab-${id}`)));
     panel.replaceChildren(...views[id]().flat(2).filter(Boolean));
   }
-  app.replaceChildren(top(d.me, pages, show), h("main", {}, h("p", { class: "muted" }, `Signed in as ${d.me.name || d.me.email}`), h("div", { class: "tabs", role: "tablist" }, tabs), panel));
+  app.replaceChildren(top(d.me, pages, show), h("main", {}, h("p", { class: "muted" }, `Signed in as ${d.me.name || d.me.email}`), progressBox, h("div", { class: "tabs", role: "tablist" }, tabs), panel));
   show(tab);
 }
 let tab = "jobs";
@@ -238,7 +243,7 @@ async function asLogo(file) {
   c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
   return new Promise((done) => c.toBlob(done, "image/png"));
 }
-function profileView(d) {
+function profileView(d, onSaved) {
   const p = d.profile, f = {};
   const field = (key, text, props = {}, tag = "input") => {
     f[key] = h(tag, { id: `pf-${key}`, ...props });
@@ -281,6 +286,7 @@ function profileView(d) {
     const r = await call("POST", "/profile", Object.fromEntries(Object.entries(f).map(([k, el]) => [k, el.value])));
     d.profile = r.profile; d.invoices = r.invoices;
     saved.textContent = "Saved.";
+    onSaved();
   }));
   return [h("h1", {}, "Your profile"), form, documentsBox(d)];
 }

@@ -56,3 +56,12 @@ test("documents: only their owner can fetch them", () => {
   assert.ok(docs.file(d.id, c.id)); assert.equal(docs.file(d.id, c.id + 99), null);
   assert.throws(() => docs.add(c.id, Buffer.from("MZ"), "x", "", fail), /PDF/);
 });
+
+test("profile percentage counts only what's needed", async () => {
+  await import("../calendar.js");
+  const ci = await import("../contractor-invoices.js");
+  const c = portals.addContractor({ name: "Al", email: "al@trade.test" }, fail);
+  assert.equal(ci.profile(c).percent, 14);
+  const p = ci.saveProfile(c, { business_name: "Al Ltd", address: "1 Road", bank_name: "Al", sort_code: "112233", account_number: "12345678", phone: "07000 000000" }, fail);
+  assert.equal(p.percent, 100); assert.deepEqual(p.missing, []);
+});

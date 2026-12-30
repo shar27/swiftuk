@@ -409,7 +409,7 @@ route("GET", "/api/inspections/(\\d+)/download", (req, res, m) => {
 
 /* ---------- customer and contractor portals ---------- */
 // Admin side: contractor accounts, and what contractors have posted on a job.
-route("GET", "/api/portal/contractors", (req, res) => json(res, 200, { contractors: portals.contractors(), urls: { customer: portals.portalUrl("customer"), contractor: portals.portalUrl("contractor") } }));
+route("GET", "/api/portal/contractors", (req, res) => json(res, 200, { contractors: portals.contractors().map((c) => ({ ...c, percent: ci.profile(c).percent })), urls: { customer: portals.portalUrl("customer"), contractor: portals.portalUrl("contractor") } }));
 route("POST", "/api/portal/contractors", (req, res, _m, b) => json(res, 201, { contractor: portals.addContractor(b, fail) }));
 route("POST", "/api/portal/contractors/(\\d+)/approve", (req, res, m) => { if (!portals.approveContractor(idOf(m))) fail("Contractor not found", 404); json(res, 200, { ok: true }); });
 route("DELETE", "/api/portal/contractors/(\\d+)", (req, res, m) => { if (!portals.removeContractor(idOf(m))) fail("Contractor not found", 404); json(res, 200, { ok: true }); });

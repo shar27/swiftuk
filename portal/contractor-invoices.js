@@ -50,10 +50,18 @@ const VAT_RATE = 20, DUE_DAYS = 14, LOGO_MAX = 1_000_000;
 const row = (id) => db.prepare("SELECT * FROM contractor_profiles WHERE account_id = ?").get(id);
 const approved = (a, fail) => { if (!a.approved) fail("Your account is waiting for approval", 403); };
 
+// How far through their details they are. Only what's needed counts, so optional things (logo, VAT, documents) never hold it below 100.
+const SHOWN = [["name", "your name"], ["phone", "phone number"], ["business_name", "business name"], ["address", "address"], ["bank_name", "name on the bank account"], ["sort_code", "sort code"], ["account_number", "account number"]];
+function completion(a, filled) {
+  const have = { ...filled, name: a.name, phone: a.phone || filled.phone };
+  const missing = SHOWN.filter(([k]) => !have[k]).map(([, label]) => label);
+  return { percent: Math.floor(((SHOWN.length - missing.length) / SHOWN.length) * 100), missing };
+}
+
 export function profile(a) {
   const p = row(a.id) || {};
   const out = Object.fromEntries(Object.keys(FIELDS).map((k) => [k, p[k] || ""]));
-  return { ...out, has_logo: !!p.logo, complete: NEEDED.every((k) => out[k]) };
+  return { ...out, has_logo: !!p.logo, complete: NEEDED.every((k) => out[k]), ...completion(a, out) };
 }
 
 export function saveProfile(a, b, fail) {

@@ -321,7 +321,7 @@ function ContractorsDialog({ crew, reload, onClose }: { crew: Contractor[]; relo
           {urls && <p className="sub">Contractors sign in at {urls.contractor}. Customers sign in at {urls.customer} with the email on their job.</p>}
           <div className="sec">
             {crew.length ? crew.map((c) => (
-              <div key={c.id} className="task"><span>{c.name || (c.invited ? "Invited, not signed up yet" : "(no name)")} · {c.email}{c.phone ? ` · ${c.phone}` : ""}{c.trade ? ` · ${c.trade}` : ""}</span>
+              <div key={c.id} className="task"><span>{c.name || (c.invited ? "Invited, not signed up yet" : "(no name)")} · {c.email}{c.phone ? ` · ${c.phone}` : ""}{c.trade ? ` · ${c.trade}` : ""} {(c.percent ?? 100) < 100 && <span className="chip late">Profile incomplete · {c.percent}%</span>}</span>
                 {c.approved ? <small>{c.open_jobs} open</small> : <button type="button" className="btn" onClick={guard(async () => { await api("POST", `/api/portal/contractors/${c.id}/approve`); await reload(); toast(`${c.name || c.email} approved`); })}>Approve</button>}
                 <button type="button" title="Remove" aria-label={"Remove " + c.name} onClick={guard(async () => {
                   if (!(await confirm({ title: `Remove ${c.name || c.email}?`, message: c.approved ? "They can no longer sign in, and their jobs become unassigned." : "This turns down their sign-up. They could sign up again.", action: "Remove" }))) return;
@@ -441,7 +441,7 @@ function JobDialog({ board, crew, reloadCrew, jobId, reload, onClose }: { board:
                 {[0, 1, 2, 3, 4, 6, 8, 12, 26, 52].map((w) => <option key={w} value={w}>{w === 0 ? "Doesn’t repeat" : w === 1 ? "Every week" : `Every ${w} weeks`}</option>)}</select>
               {!!f.repeat_weeks && <small className="sub">Dated from when the last report was emailed. The next visit is added by itself.</small>}</div>
             <div><label htmlFor="f-contractor">Contractor</label>
-              <select id="f-contractor" value={f.contractor} onChange={set("contractor")}><option value="">Not assigned</option>{crew.map((c) => <option key={c.id} value={c.id}>{c.name || c.email}{c.approved ? "" : " (new sign-up)"}</option>)}<option value="invite">Invite someone by email…</option></select>
+              <select id="f-contractor" value={f.contractor} onChange={set("contractor")}><option value="">Not assigned</option>{crew.map((c) => <option key={c.id} value={c.id}>{c.name || c.email}{c.approved ? "" : " (new sign-up)"}{(c.percent ?? 100) < 100 ? ` · profile ${c.percent}%` : ""}</option>)}<option value="invite">Invite someone by email…</option></select>
               {f.contractor === "invite" && (
                 <><label htmlFor="f-invite">Their email</label><input id="f-invite" type="email" required value={invite} onChange={(e) => setInvite(e.target.value)} maxLength={200} />
                   <small className="sub">They’re emailed to sign up and fill in their own details.</small></>
