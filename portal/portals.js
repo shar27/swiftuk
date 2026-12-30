@@ -9,6 +9,9 @@ import * as acc from "./accounting.js";
 import { SECRET } from "./auth.js";
 import { writeZip } from "./zip.js";
 
+// The trading name people see in the portals. Invoices use the registered company name from Settings.
+export const PORTAL_NAME = "Property Inspections UK";
+
 const cols = (t) => db.prepare(`PRAGMA table_info(${t})`).all().map((c) => c.name);
 if (!cols("jobs").includes("contractor_id")) db.exec("ALTER TABLE jobs ADD COLUMN contractor_id INTEGER");
 if (!cols("jobs").includes("price_pence")) db.exec("ALTER TABLE jobs ADD COLUMN price_pence INTEGER NOT NULL DEFAULT 0");
@@ -164,7 +167,7 @@ export async function startLogin(role, rawEmail, fail) {
   const code = String(crypto.randomInt(0, 1_000_000)).padStart(6, "0");
   db.prepare("DELETE FROM portal_challenges WHERE account_id = ?").run(a.id);
   db.prepare("INSERT INTO portal_challenges (id, account_id, otp_hash, expires_at) VALUES (?,?,?,?)").run(id, a.id, otpHash(id, code), now + OTP_MS);
-  const s = acc.getSettings(), who = s.business_name || "Your account";
+  const who = PORTAL_NAME;
   const r = await send({ kind: `${role}_login_code`, to: email, subject: `Your ${who} sign-in code`, // the code stays out of the subject, which the email log keeps
     text: `Your sign-in code is ${code}. It expires in 10 minutes.\n\nIf you didn't ask for it, ignore this email.`,
     html: `<div style="font-family:system-ui,Arial,sans-serif;color:#1b2421"><p>Your sign-in code is</p><p style="font-size:28px;letter-spacing:4px;font-weight:700">${code}</p><p>It expires in 10 minutes. If you didn't ask for it, ignore this email.</p></div>` });

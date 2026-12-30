@@ -33,7 +33,10 @@ const busy = (btn, fn) => async (e) => {
   msg.textContent = ""; btn.disabled = true;
   try { await fn(); } catch (x) { msg.textContent = x.message; } finally { btn.disabled = false; }
 };
-const top = (me) => h("header", { class: "top" }, h("div", {}, h("strong", {}, name, role === "customer" ? " · Your account" : " · Contractors"),
+const brand = () => h("span", { class: "brand" }, h("img", { src: `${base}/logo.svg`, alt: "", width: "42", height: "42" }),
+  h("span", {}, h("b", {}, name.replace(/ UK$/, "")), h("small", {}, "UK")),
+  h("span", { class: "area" }, role === "customer" ? "Your account" : "Contractors"));
+const top = (me) => h("header", { class: "top" }, h("div", {}, brand(),
   me ? h("button", { type: "button", onclick: async () => { await call("POST", "/logout"); location.reload(); } }, "Sign out") : null));
 
 /* ---------- sign in ---------- */
@@ -155,6 +158,26 @@ function contractor(d) {
   app.replaceChildren(top(d.me), h("main", {}, h("p", { class: "muted" }, `Signed in as ${d.me.name || d.me.email}`),
     calendarBox(d), h("h1", {}, `Your jobs (${todo.length})`), todo.length ? todo.map(workCard) : h("div", { class: "box" }, h("p", {}, "No jobs waiting for photos.")),
     sent.length ? [h("h1", {}, "Sent"), sent.map(workCard)] : null));
+}
+function calendarBox(d) {
+  const box = h("details", { class: "box" }, h("summary", {}, h("strong", {}, "See your jobs in your calendar")));
+  const go = h("button", { class: "btn", type: "button" }, d.calendar ? "Get a new calendar link" : "Get my calendar link");
+  const intro = h("p", { class: "muted" }, "Your jobs appear in Google, Apple or Outlook Calendar on their dates and update by themselves. Jobs without a date don't show.",
+    d.calendar ? " You already have a link: making a new one stops the old one working, so add the new one to your calendar again." : "");
+  go.addEventListener("click", busy(go, async () => {
+    const l = await call("POST", "/calendar");
+    const url = h("input", { readonly: true, value: l.url, onfocus: (e) => e.target.select() });
+    box.replaceChildren(h("summary", {}, h("strong", {}, "See your jobs in your calendar")),
+      h("p", {}, "Choose your calendar:"),
+      h("p", {}, h("a", { class: "btn", href: l.google, target: "_blank", rel: "noopener" }, "Google Calendar"), " ",
+        h("a", { class: "btn alt", href: l.apple }, "Apple Calendar (iPhone, Mac)"), " ",
+        h("a", { class: "btn alt", href: l.outlook, target: "_blank", rel: "noopener" }, "Outlook")),
+      h("label", {}, "Or copy this link into any calendar app (\"subscribe by URL\")"), url,
+      h("p", { class: "muted" }, "Keep this link private: anyone with it can see your jobs. Google can take a few hours to show changes; Apple and Outlook are quicker."));
+    box.open = true;
+  }));
+  box.append(intro, go);
+  return box;
 }
 const kb = (n) => (n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.ceil(n / 1024)} KB`);
 function workCard(j) {

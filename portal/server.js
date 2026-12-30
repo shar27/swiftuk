@@ -485,7 +485,7 @@ route("POST", "/api/p/contractor/jobs/(\\d+)/done", (req, res, m) => json(res, 2
 const DIST = process.env.WEB_DIST || path.join(here, "web", "dist");
 const APP_PAGES = new Set(["/", "/index.html", "/login", "/inspections", "/leads", "/accounting"]);
 // Served to the public invoice page (rendered by accounting.js), so they stay as plain files.
-const PUBLIC_FILES = { "/invoice.css": "invoice.css", "/invoice.js": "invoice.js", "/invoice-pay.js": "invoice-pay.js", "/portal.css": "portal.css", "/portal.js": "portal.js" };
+const PUBLIC_FILES = { "/invoice.css": "invoice.css", "/invoice.js": "invoice.js", "/invoice-pay.js": "invoice-pay.js", "/portal.css": "portal.css", "/portal.js": "portal.js", "/logo.svg": "logo.svg" };
 // The customer and contractor portals: one page each, at /customer and /contractor, or at the root of their own host
 // (CUSTOMER_HOST=customer.example.co.uk, CONTRACTOR_HOST=contractor.example.co.uk, both pointed at this server).
 // A portal host can also reach us through a Cloudflare Worker (see contractor-proxy/), which names it in X-Portal-Host.
@@ -493,17 +493,17 @@ const PUBLIC_FILES = { "/invoice.css": "invoice.css", "/invoice.js": "invoice.js
 const hostOf = (req) => String(req.headers["x-portal-host"] || req.headers.host || "").toLowerCase().replace(/:\d+$/, "");
 const portalHost = (req) => { const h = hostOf(req); return h && h === (process.env.CUSTOMER_HOST || "").toLowerCase() ? "customer" : h && h === (process.env.CONTRACTOR_HOST || "").toLowerCase() ? "contractor" : null; };
 function portalPage(res, role, base) {
-  const s = acc.getSettings(), name = s.business_name || "Your account", title = role === "customer" ? `${name} customer portal` : `${name} contractor portal`;
+  const name = portals.PORTAL_NAME, title = role === "customer" ? `${name} customer portal` : `${name} contractor portal`;
   const card = role === "customer" && bookings.enabled() ? square.publicConfig() : null;
   res.writeHead(200, { "Content-Type": TYPES[".html"], "Cache-Control": "no-cache", ...(card ? { "Content-Security-Policy": SQUARE_CSP } : {}) });
   res.end(`<!doctype html><html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow">
-<title>${title.replace(/[<&>"]/g, "")}</title><link rel="stylesheet" href="${base}/portal.css"></head>
+<title>${title.replace(/[<&>"]/g, "")}</title><meta name="theme-color" content="#0B1B3A"><link rel="icon" href="${base}/logo.svg" type="image/svg+xml"><link rel="stylesheet" href="${base}/portal.css"></head>
 <body><div id="app" data-role="${role}" data-base="${base}" data-google="${portals.googleEnabled() ? "1" : ""}" data-name="${name.replace(/[<&>"]/g, "")}"></div>
 ${card ? `<script src="https://${card.production ? "" : "sandbox."}web.squarecdn.com/v1/square.js"></script>` : ""}<script src="${base}/portal.js" type="module"></script></body></html>`);
 }
 // Only the pages that take a card payment may load Square.
 const SQUARE_CSP = "default-src 'self'; script-src 'self' https://web.squarecdn.com https://sandbox.web.squarecdn.com; style-src 'self' 'unsafe-inline' https://web.squarecdn.com https://sandbox.web.squarecdn.com; frame-src https://web.squarecdn.com https://sandbox.web.squarecdn.com; connect-src 'self' https://pci-connect.squareup.com https://pci-connect.squareupsandbox.com; font-src 'self' https://square-fonts-production-f.squarecdn.com https://d1g145x70srn7h.cloudfront.net; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
-const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".map": "application/json" };
+const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".map": "application/json" };
 const SEC = {
   "Content-Security-Policy": "default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
   "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "X-Robots-Tag": "noindex, nofollow",
@@ -574,7 +574,7 @@ export const server = http.createServer(async (req, res) => {
     }
     const cal$ = req.method === "GET" && pathname.match(/^\/cal\/([\w.-]{20,80})\.ics$/);
     if (cal$) {
-      const name = acc.getSettings().business_name || "Jobs";
+      const name = portals.PORTAL_NAME;
       const body = cal.feed(cal$[1], { calName: cal$[1].startsWith("a.") ? `${name}: all jobs` : `${name}: my jobs`, host: new URL(baseUrl() || "http://portal").hostname,
         portalLink: cal$[1].startsWith("a.") ? baseUrl() : calOrigin("contractor") });
       if (!body) throw new HttpError(404, "Not found");
