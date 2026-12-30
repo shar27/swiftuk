@@ -6,7 +6,7 @@ import { useToast } from "../toast";
 import type { Lead, LeadList, OutreachStatus } from "../types";
 
 const SOURCE_LABEL: Record<string, string> = { website: "Website", checkatrade: "Checkatrade", bark: "Bark", mybuilder: "MyBuilder", ratedpeople: "Rated People", phone: "Phone", email: "Email", referral: "Referral", other: "Other" };
-const STATUS_LABEL: Record<string, string> = { lead: "Lead", warm: "Warm lead", qualified: "Qualified", customer: "Customer", lost: "Lost" };
+const STATUS_LABEL: Record<string, string> = { lead: "Lead", warm: "Warm lead", awaiting_quote: "Awaiting quote", qualified: "Qualified", customer: "Customer", lost: "Lost" };
 const O_LABEL: Record<string, string> = { none: "Not emailed", drafted: "Draft ready", active: "Following up", replied: "Replied", stopped: "Finished", unsubscribed: "Unsubscribed", bounced: "Bounced" };
 const title = (l: Lead) => l.company || l.name || l.email || l.phone || "Lead";
 const when = (iso: string) => fmtDate(iso.slice(0, 10));
@@ -54,7 +54,7 @@ export default function LeadsPage() {
               <tr key={l.id}>
                 <td><button className="linkbtn" onClick={() => setOpen(l.id)}><b>{title(l)}</b></button><div className="sub">{[l.company && l.name, l.service].filter(Boolean).join(" · ") || l.email}</div></td>
                 <td>{kind === "outreach" ? <span className={`chip ${l.o_state === "replied" ? "ok" : l.o_state === "unsubscribed" || l.o_state === "bounced" ? "late" : ""}`}>{O_LABEL[l.o_state]}{l.o_state === "active" ? ` (${l.o_step}/3)` : ""}</span> : SOURCE_LABEL[l.source]}</td>
-                <td><span className={`chip ${l.status === "customer" ? "ok" : l.status === "warm" || l.status === "qualified" ? "high" : l.status === "lost" ? "low" : ""}`}>{STATUS_LABEL[l.status]}</span></td>
+                <td><span className={`chip ${l.status === "customer" ? "ok" : l.status === "warm" || l.status === "awaiting_quote" || l.status === "qualified" ? "high" : l.status === "lost" ? "low" : ""}`}>{STATUS_LABEL[l.status]}</span></td>
                 <td>{kind === "outreach" ? (l.o_next ? when(l.o_next) : "") : (l.follow_up ? fmtDate(l.follow_up) : "")}</td>
                 <td>{when(l.created_at)}</td>
               </tr>))}</tbody>

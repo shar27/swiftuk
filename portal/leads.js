@@ -50,7 +50,7 @@ CREATE TABLE IF NOT EXISTS outreach_emails (
 }
 
 // Pipeline: lead (emailed, no reply yet) -> warm (replied or enquired) -> qualified (real need, can pay) -> customer. Or lost.
-export const STATUSES = ["lead", "warm", "qualified", "customer", "lost"];
+export const STATUSES = ["lead", "warm", "awaiting_quote", "qualified", "customer", "lost"];
 { // older databases used new/contacted/quoted/won
   const old = db.prepare("SELECT COUNT(*) n FROM leads WHERE status IN ('new','contacted','quoted','won')").get().n;
   if (old) db.exec(`UPDATE leads SET status = CASE status

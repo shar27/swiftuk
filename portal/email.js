@@ -45,10 +45,11 @@ ${link ? `<p style="margin-top:18px"><a href="${esc(link)}" style="background:#1
 /** Alert YOU (NOTIFY_TO) about something that happened. Fire-and-forget. */
 export function notify(event, job, extra = {}) {
   const c = cfg();
-  if (event !== "lead_created" && event !== "report_uploaded" && event !== "contractor_signup" && event !== "contractor_joined" && event !== "photos_in" && event !== "contractor_invoice" && event !== "contractor_note" && event !== "contractor_rescheduled" && !c.events.includes(event)) return;   // new leads and contractor reports always alert you
+  if (event !== "lead_created" && event !== "call_lead" && event !== "report_uploaded" && event !== "contractor_signup" && event !== "contractor_joined" && event !== "photos_in" && event !== "contractor_invoice" && event !== "contractor_note" && event !== "contractor_rescheduled" && !c.events.includes(event)) return;   // new leads and contractor reports always alert you
   const j = (job.title || job.service || "Enquiry") + ((job.customer_name || job.name) ? ` (${job.customer_name || job.name})` : "");
   const map = {
     job_created: [`New job: ${j}`, "A new job was created", [["Job", job.title], ["Customer", job.customer_name], ["Phone", job.customer_phone], ["Address", job.address], ["Priority", job.priority], ["Due", job.due_date]]],
+    call_lead: [`${job.urgent ? "URGENT: " : ""}Awaiting quote: ${job.name || job.company || job.phone || "phone enquiry"}`, "A caller is waiting for a quote", [["Name", job.name], ["Company", job.company], ["Phone", job.phone], ["Email", job.email], ["Property", job.address], ["Service", job.service], ["Details", String(job.message || "").slice(0, 1500)]]],
     lead_created: [`New lead: ${j}`, "A new lead arrived", [["Name", job.name], ["Phone", job.phone], ["Email", job.email], ["Where", job.address], ["Service", job.service], ["Source", job.source], ["Message", String(job.message || "").slice(0, 600)]]],
     job_moved: [`Job moved to ${STATUS_LABELS[job.status]}: ${j}`, `Job moved: ${STATUS_LABELS[extra.from]} → ${STATUS_LABELS[job.status]}`, [["Job", job.title], ["Customer", job.customer_name]]],
     task_added: [`Task added on ${j}`, "New task added", [["Job", job.title], ["Task", extra.task?.title], ["Due", extra.task?.due_date]]],

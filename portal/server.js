@@ -26,6 +26,7 @@ import * as documents from "./documents.js";
 import * as history from "./history.js";
 import * as quotes from "./quotes.js";
 import * as company from "./company.js";
+import * as calls from "./calls.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const COOKIE = "jb_session";
@@ -108,7 +109,7 @@ const need = (id, what = "Job") => { const j = getJob(id); if (!j) throw new Htt
 
 /* ---------- routes ---------- */
 const routes = [];
-const route = (method, pattern, fn, { open = false, limit, raw = false } = {}) => routes.push({ method, re: new RegExp(`^${pattern}$`), fn, open, limit, raw });
+const route = (method, pattern, fn, { open = false, limit, raw = false, rawJson = false } = {}) => routes.push({ method, re: new RegExp(`^${pattern}$`), fn, open, limit, raw, rawJson });
 
 const GENERIC_BAD = "Wrong username or password";
 async function issueCode(user) {
@@ -343,6 +344,16 @@ route("PATCH", "/api/leads/(\\d+)", (req, res, m, b) => json(res, 200, { lead: l
 route("DELETE", "/api/leads/(\\d+)", (req, res, m) => { if (!leads.remove(idOf(m))) fail("Lead not found", 404); json(res, 200, { ok: true }); });
 route("POST", "/api/leads/(\\d+)/convert", (req, res, m) => json(res, 200, leads.convertToJob(idOf(m), fail)));
 // The website's enquiry form posts here (server to server). Needs LEADS_SECRET; without it the endpoint doesn't exist.
+// The phone assistant's call reports. Only ElevenLabs knows the signing secret.
+route("POST", "/api/calls/elevenlabs", (req, res, _m, raw) => {
+  const secret = process.env.ELEVENLABS_WEBHOOK_SECRET || "";
+  if (!secret) fail("Not found", 404);
+  if (!calls.signed(raw, req.headers["elevenlabs-signature"], secret)) fail("Not allowed", 401);
+  let event; try { event = JSON.parse(raw.toString("utf8")); } catch { fail("Bad request"); }
+  const lead = calls.record(event, fail);
+  if (lead) notify("call_lead", lead);
+  json(res, 200, { ok: true });
+}, { open: true, rawJson: true, limit: 2_000_000 });
 route("POST", "/api/leads/intake", (req, res, _m, b) => {
   const secret = process.env.LEADS_SECRET || "";
   const given = String(req.headers.authorization || "").replace(/^Bearer\s+/i, "");
@@ -646,7 +657,7 @@ export const server = http.createServer(async (req, res) => {
       // File uploads must use a file content type (a cross-site <form> can't send these), everything else must be JSON.
       const ct = req.headers["content-type"] || "";
       if (req.method !== "GET" && !(r.raw ? /^application\/(pdf|octet-stream|vnd\.openxmlformats-officedocument\.wordprocessingml\.document)\b/.test(ct) : ct.startsWith("application/json"))) throw new HttpError(415, r.raw ? "Upload the file as a PDF or Word document" : "JSON only");
-      const body = req.method === "GET" ? {} : r.raw ? await readRaw(req, r.limit) : await readBody(req, r.limit);
+      const body = req.method === "GET" ? {} : r.raw || r.rawJson ? await readRaw(req, r.limit) : await readBody(req, r.limit);
       return await r.fn(req, res, pathname.match(r.re), body);
     }
     const unsub$ = pathname.match(/^\/u\/([A-Za-z0-9_-]{20,40})$/);
