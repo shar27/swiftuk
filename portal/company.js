@@ -35,8 +35,11 @@ export function saved() {
 }
 
 export async function refresh(number = DEFAULT_NUMBER, get = fetch) {
+  // Their pages are sometimes very slow, so each one gets a second go.
   const page = async (path) => {
-    const res = await get(url(number) + path, { signal: AbortSignal.timeout(15000), headers: { "User-Agent": "company-record/1.0" } });
+    const load = () => get(url(number) + path, { signal: AbortSignal.timeout(30000), headers: { "User-Agent": "company-record/1.0" } });
+    let res;
+    try { res = await load().catch(load); } catch { throw new Error("Companies House didn’t answer. Try again later."); }
     if (!res.ok) throw new Error(res.status === 404 ? "Companies House has no company with that number" : "Companies House didn’t answer. Try again later.");
     return res.text();
   };
