@@ -45,6 +45,7 @@ function Card({ job, dragging, onOpen, onDragStart, onDragEnd }: { job: Job; dra
       )}
       <div className="meta">
         {job.priority !== "normal" && <span className={`chip ${job.priority}`}>{job.priority}</span>}
+        {!!job.repeat_weeks && <span className="chip" title="Repeat visit">↻ {job.repeat_weeks === 1 ? "weekly" : `every ${job.repeat_weeks} weeks`}</span>}
         {job.due_date && <span className={`chip ${job.status !== "done" && job.due_date < today() ? "late" : ""}`}>Due {fmtDay(job.due_date)}</span>}
         {job.tasks.length > 0 && <span className={`chip ${done === job.tasks.length ? "ok" : ""}`}>✓ {done}/{job.tasks.length}</span>}
         {job.contractor_name && <span className="chip" title="Contractor">👷 {job.contractor_name}</span>}
@@ -166,7 +167,7 @@ export default function JobsPage() {
   );
 }
 
-const BLANK: Omit<Job, "id" | "tasks"> = { title: "", customer_name: "", customer_phone: "", customer_email: "", address: "", description: "", due_date: "", priority: "normal", status: "new", contractor_id: null, price_pence: 0, pay_pence: 0, access: "" };
+const BLANK: Omit<Job, "id" | "tasks"> = { title: "", customer_name: "", customer_phone: "", customer_email: "", address: "", description: "", due_date: "", priority: "normal", status: "new", contractor_id: null, price_pence: 0, pay_pence: 0, access: "", repeat_weeks: 0 };
 const toPence = (s: string) => { const n = Math.round(Number(String(s).replace(/[£,\s]/g, "")) * 100); return Number.isFinite(n) && n >= 0 ? n : NaN; };
 
 function ReportSection({ job, extras, reloadExtras, reload }: { job: Job; extras: PortalExtras | null; reloadExtras: () => Promise<void>; reload: () => Promise<void> }) {
@@ -320,7 +321,7 @@ function ContractorsDialog({ crew, reload, onClose }: { crew: Contractor[]; relo
           {urls && <p className="sub">Contractors sign in at {urls.contractor}. Customers sign in at {urls.customer} with the email on their job.</p>}
           <div className="sec">
             {crew.length ? crew.map((c) => (
-              <div key={c.id} className="task"><span>{c.name || "(no name)"} · {c.email}{c.phone ? ` · ${c.phone}` : ""}{c.trade ? ` · ${c.trade}` : ""}</span>
+              <div key={c.id} className="task"><span>{c.name || (c.invited ? "Invited, not signed up yet" : "(no name)")} · {c.email}{c.phone ? ` · ${c.phone}` : ""}{c.trade ? ` · ${c.trade}` : ""}</span>
                 {c.approved ? <small>{c.open_jobs} open</small> : <button type="button" className="btn" onClick={guard(async () => { await api("POST", `/api/portal/contractors/${c.id}/approve`); await reload(); toast(`${c.name || c.email} approved`); })}>Approve</button>}
                 <button type="button" title="Remove" aria-label={"Remove " + c.name} onClick={guard(async () => {
                   if (!(await confirm({ title: `Remove ${c.name || c.email}?`, message: c.approved ? "They can no longer sign in, and their jobs become unassigned." : "This turns down their sign-up. They could sign up again.", action: "Remove" }))) return;
@@ -352,6 +353,7 @@ function JobDialog({ board, crew, reloadCrew, jobId, reload, onClose }: { board:
   const isNew = jobId == null;
   const job = isNew ? undefined : board.jobs.find((j) => j.id === jobId);
   const [f, setF] = useState(() => ({ ...BLANK, ...(job ?? {}), due_date: job?.due_date ?? "", contractor: job?.contractor_id ? String(job.contractor_id) : "", price: job?.price_pence ? (job.price_pence / 100).toFixed(2) : "", pay: job?.pay_pence ? (job.pay_pence / 100).toFixed(2) : "" }));
+  const [invite, setInvite] = useState("");
   const [extras, setExtras] = useState<PortalExtras | null>(null);
   useEffect(() => { if (jobId != null) api<PortalExtras>("GET", `/api/jobs/${jobId}/portal`).then(setExtras).catch(() => {}); }, [jobId]);
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF((p) => ({ ...p, [k]: e.target.value }));
@@ -378,7 +380,8 @@ function JobDialog({ board, crew, reloadCrew, jobId, reload, onClose }: { board:
     const pay_pence = f.pay.trim() ? toPence(f.pay) : 0;
     if (Number.isNaN(pay_pence)) return toast("Enter the contractor pay in pounds, e.g. 90 or 90.00", true);
     const body = { title: f.title, customer_name: f.customer_name, customer_phone: f.customer_phone, customer_email: f.customer_email, address: f.address, description: f.description, due_date: f.due_date, priority: f.priority,
-      contractor_id: f.contractor ? Number(f.contractor) : null, price_pence, pay_pence, access: f.access };
+      contractor_id: f.contractor && f.contractor !== "invite" ? Number(f.contractor) : null, price_pence, pay_pence, access: f.access, repeat_weeks: Number(f.repeat_weeks || 0),
+      ...(f.contractor === "invite" ? { contractor_id: null, invite_email: invite } : {}) };
     if (isNew) {
       const j = await api<{ id: number }>("POST", "/api/jobs", body);
       toast("Job created");
@@ -433,8 +436,16 @@ function JobDialog({ board, crew, reloadCrew, jobId, reload, onClose }: { board:
             <div><label htmlFor="f-priority">Priority</label>
               <select id="f-priority" value={f.priority} onChange={set("priority")}>{[["low", "Low"], ["normal", "Normal"], ["high", "High"], ["urgent", "Urgent"]].map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select></div>
             <div><label htmlFor="f-due_date">Due date (shows in calendars)</label><input id="f-due_date" type="date" value={f.due_date ?? ""} onChange={set("due_date")} /></div>
+            <div><label htmlFor="f-repeat">Repeats</label>
+              <select id="f-repeat" value={String(f.repeat_weeks ?? 0)} onChange={(e) => setF((p) => ({ ...p, repeat_weeks: Number(e.target.value) }))}>
+                {[0, 1, 2, 3, 4, 6, 8, 12, 26, 52].map((w) => <option key={w} value={w}>{w === 0 ? "Doesn’t repeat" : w === 1 ? "Every week" : `Every ${w} weeks`}</option>)}</select>
+              {!!f.repeat_weeks && <small className="sub">Dated from when the last report was emailed. The next visit is added by itself.</small>}</div>
             <div><label htmlFor="f-contractor">Contractor</label>
-              <select id="f-contractor" value={f.contractor} onChange={set("contractor")}><option value="">Not assigned</option>{crew.map((c) => <option key={c.id} value={c.id}>{c.name || c.email}{c.approved ? "" : " (new sign-up)"}</option>)}</select>
+              <select id="f-contractor" value={f.contractor} onChange={set("contractor")}><option value="">Not assigned</option>{crew.map((c) => <option key={c.id} value={c.id}>{c.name || c.email}{c.approved ? "" : " (new sign-up)"}</option>)}<option value="invite">Invite someone by email…</option></select>
+              {f.contractor === "invite" && (
+                <><label htmlFor="f-invite">Their email</label><input id="f-invite" type="email" required value={invite} onChange={(e) => setInvite(e.target.value)} maxLength={200} />
+                  <small className="sub">They’re emailed to sign up and fill in their own details.</small></>
+              )}
               {crew.filter((c) => String(c.id) === f.contractor && !c.approved).map((c) => (
                 <p key={c.id} className="sub">{c.email}{c.phone ? `, ${c.phone}` : ""}{c.trade ? `, ${c.trade}` : ""}. Approve them before saving.{" "}
                   <button type="button" className="btn" onClick={guard(async () => { await api("POST", `/api/portal/contractors/${c.id}/approve`); await reloadCrew(); toast(`${c.name || c.email} approved`); })}>Approve</button></p>

@@ -176,7 +176,18 @@ function bookForm(d) {
 }
 
 /* ---------- contractor ---------- */
+// Someone we invited by email fills in their own details the first time.
+function detailsForm(d) {
+  const f = { name: h("input", { id: "d-name", autocomplete: "organization", required: true }), trade: h("input", { id: "d-trade", placeholder: "e.g. inspector, plumber, refurbishments" }),
+    phone: h("input", { id: "d-phone", type: "tel", autocomplete: "tel", required: true }) };
+  const go = h("button", { class: "btn", type: "submit" }, "Save and see my job");
+  const form = h("form", { class: "box narrow" }, h("h1", {}, "Tell us about you"), h("p", { class: "muted" }, `Signed in as ${d.me.email}`),
+    h("label", { for: "d-name" }, "Your name or business name"), f.name, h("label", { for: "d-trade" }, "Your trade"), f.trade, h("label", { for: "d-phone" }, "Phone"), f.phone, go);
+  form.addEventListener("submit", busy(go, async () => { await call("POST", "/details", Object.fromEntries(Object.entries(f).map(([k, el]) => [k, el.value]))); await render(); }));
+  app.replaceChildren(top(d.me), h("main", {}, form)); f.name.focus();
+}
 function contractor(d) {
+  if (d.needs_details) return detailsForm(d);
   if (d.pending) return app.replaceChildren(top(d.me), h("main", {}, h("div", { class: "box narrow" }, h("h1", {}, "Thanks for signing up"),
     h("p", {}, `You're signed in as ${d.me.email}. We check every new contractor before sending work, and we'll be in touch soon.`),
     h("p", { class: "muted" }, "Once you're approved, the jobs we give you will appear here."))));

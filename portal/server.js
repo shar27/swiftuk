@@ -21,6 +21,7 @@ import * as portals from "./portals.js";
 import * as cal from "./calendar.js";
 import * as ci from "./contractor-invoices.js";
 import * as rooms from "./rooms.js";
+import * as visits from "./visits.js";
 import * as documents from "./documents.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -92,6 +93,8 @@ const jobFields = (b, partial = false) => {
     if (b.contractor_id == null || b.contractor_id === "") out.contractor_id = null;
     else { const c = portals.account(Number(b.contractor_id)); if (!c || c.role !== "contractor" || !c.approved) throw new HttpError(400, "Choose an approved contractor from the list"); out.contractor_id = c.id; }
   }
+  if (b.invite_email) out.contractor_id = portals.invitee(b.invite_email, fail);
+  if (has("repeat_weeks")) { const w = Number(b.repeat_weeks || 0); if (!Number.isInteger(w) || w < 0 || w > 52) throw new HttpError(400, "Choose how often it repeats"); out.repeat_weeks = w; }
   if (has("access")) out.access = str(b.access, 600);
   if (has("price_pence")) { const p = Number(b.price_pence || 0); if (!Number.isInteger(p) || p < 0 || p > 100_000_000) throw new HttpError(400, "Price must be a whole number of pence"); out.price_pence = p; }
   if (has("pay_pence")) { const p = Number(b.pay_pence || 0); if (!Number.isInteger(p) || p < 0 || p > 100_000_000) throw new HttpError(400, "Contractor pay must be a whole number of pence"); out.pay_pence = p; }
@@ -179,8 +182,9 @@ route("POST", "/api/jobs", (req, res, _m, b) => {
   const r = db.prepare(`INSERT INTO jobs (title, customer_name, customer_phone, customer_email, address, description, due_date, priority)
     VALUES (?,?,?,?,?,?,?,?)`).run(f.title, f.customer_name, f.customer_phone, f.customer_email, f.address, f.description, f.due_date, f.priority || "normal");
   const id = Number(r.lastInsertRowid);
-  db.prepare("UPDATE jobs SET contractor_id = ?, price_pence = ?, pay_pence = ?, access = ? WHERE id = ?").run(f.contractor_id ?? null, f.price_pence || 0, f.pay_pence || 0, f.access || "", id);
+  db.prepare("UPDATE jobs SET contractor_id = ?, price_pence = ?, pay_pence = ?, access = ?, repeat_weeks = ? WHERE id = ?").run(f.contractor_id ?? null, f.price_pence || 0, f.pay_pence || 0, f.access || "", f.repeat_weeks || 0, id);
   moveJob(id, "new", 0);
+  if (f.repeat_weeks && !f.due_date) visits.applyRepeat(id); // a date you typed wins
   const job = getJob(id);
   notify("job_created", job);
   portals.emailAssigned(id);
@@ -193,9 +197,11 @@ route("PATCH", "/api/jobs/(\\d+)", async (req, res, m, b) => {
   // A different contractor or different pay has to be accepted afresh, unless the work is already done.
   const changed = ["contractor_id", "pay_pence"].some((k) => k in f && (f[k] ?? null) !== (db.prepare("SELECT contractor_id, pay_pence FROM jobs WHERE id = ?").get(id)[k] ?? null));
   const newContractor = f.contractor_id && f.contractor_id !== db.prepare("SELECT contractor_id FROM jobs WHERE id = ?").get(id).contractor_id;
+  const newRepeat = "repeat_weeks" in f && f.repeat_weeks !== db.prepare("SELECT repeat_weeks FROM jobs WHERE id = ?").get(id).repeat_weeks;
   if (changed && !db.prepare("SELECT photos_done_at FROM jobs WHERE id = ?").get(id).photos_done_at) { f.accepted_at = ""; keys.push("accepted_at"); }
   if (keys.length) db.prepare(`UPDATE jobs SET ${keys.map((k) => `${k} = ?`).join(", ")}, updated_at = datetime('now') WHERE id = ?`).run(...keys.map((k) => f[k]), id);
   if ("pay_pence" in f) await ci.autoInvoice(id); // pay set after the job was finished
+  if (newRepeat) visits.applyRepeat(id);
   if (newContractor) portals.emailAssigned(id);
   json(res, 200, getJob(id));
 });
@@ -204,6 +210,7 @@ route("POST", "/api/jobs/(\\d+)/move", (req, res, m, b) => {
   const id = Number(m[1]), before = need(id);
   if (!STATUSES.includes(b.status)) throw new HttpError(400, "Bad status");
   moveJob(id, b.status, Number.isInteger(b.index) ? b.index : undefined);
+  if (b.status === "done" && before.status !== "done") visits.rollOver(id);
   const job = getJob(id);
   if (before.status !== job.status) notify("job_moved", job, { from: before.status });
   json(res, 200, job);
@@ -517,6 +524,8 @@ route("GET", "/api/p/contractor/documents/(\\d+)", (req, res, m) => sendDoc(res,
 route("DELETE", "/api/p/contractor/documents/(\\d+)", (req, res, m) => json(res, 200, { documents: documents.remove(idOf(m), approved(req).id) }), { open: true });
 route("GET", "/api/contractor-documents", (req, res) => json(res, 200, { documents: documents.all() }));
 route("GET", "/api/contractor-documents/(\\d+)", (req, res, m) => sendDoc(res, documents.file(idOf(m), null)));
+
+route("POST", "/api/p/contractor/details", (req, res, _m, b) => { portals.saveDetails(approved(req), b || {}, fail); json(res, 200, { ok: true }); }, { open: true, limit: 2_000 });
 
 // Contractors: their profile, and their invoices to us.
 const sendPdf = (res, f) => {

@@ -4,6 +4,7 @@ import { send } from "./email.js";
 import * as acc from "./accounting.js";
 import { reportDocx } from "./inspections.js";
 import { invoicePdf, reportPdf } from "./pdf.js";
+import * as visits from "./visits.js";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const date = (iso) => (iso ? new Date(iso + "T00:00:00Z").toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }) : "-");
@@ -51,9 +52,11 @@ export async function sendPack(id, { to, cc, reportId }, baseUrl, fail) {
   const files = [await packInvoice(id, fail), await packReport(reportId, fail)];   // both must build before anything is sent
   const s = acc.getSettings(), link = acc.invoiceUrl(inv, baseUrl);
   const lines = ["Hello,", `Please find attached invoice ${inv.number} for ${acc.gbp(inv.total_pence)}, due on ${date(inv.due_date)}, and the inspection report.`];
-  return send({ jobId: inv.job_id, kind: "invoice_report", to: toList, cc: ccList, replyTo: s.business_email || undefined,
+  const sent = await send({ jobId: inv.job_id, kind: "invoice_report", to: toList, cc: ccList, replyTo: s.business_email || undefined,
     subject: `Invoice ${inv.number} and inspection report from ${s.business_name}`,
     text: `${lines.join("\n\n")}\n\nView the invoice online: ${link}\n\nThank you,\n${s.business_name}`,
     html: `<div style="font-family:system-ui,Segoe UI,Arial,sans-serif;max-width:560px;margin:auto;color:#1b2421">${lines.map((l) => `<p>${esc(l)}</p>`).join("")}<p><a href="${esc(link)}">View the invoice online</a></p><p>Thank you,<br>${esc(s.business_name)}</p></div>`,
     attachments: files.map((f) => ({ filename: f.filename, content: f.data.toString("base64") })) });
+  if (sent.ok) visits.reportSent(Number(reportId)); // dates the next repeat visit
+  return sent;
 }

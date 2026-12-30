@@ -9,6 +9,7 @@ import * as acc from "./accounting.js";
 import { SECRET } from "./auth.js";
 import { writeZip } from "./zip.js";
 import * as rooms from "./rooms.js";
+import * as visits from "./visits.js";
 
 // The trading name people see in the portals. Invoices use the registered company name from Settings.
 export const PORTAL_NAME = "Property Inspections UK";
@@ -68,6 +69,9 @@ if (!cols("job_updates").includes("account_id")) db.exec("ALTER TABLE job_update
 if (!cols("portal_accounts").includes("approved")) db.exec("ALTER TABLE portal_accounts ADD COLUMN approved INTEGER NOT NULL DEFAULT 1");
 if (!cols("portal_accounts").includes("trade")) db.exec("ALTER TABLE portal_accounts ADD COLUMN trade TEXT NOT NULL DEFAULT ''");
 
+// Invited by email: they fill in their own name and phone the first time they sign in.
+if (!cols("portal_accounts").includes("invited")) db.exec("ALTER TABLE portal_accounts ADD COLUMN invited INTEGER NOT NULL DEFAULT 0");
+
 // Contractors upload photos; we write the report. kind says which a file is ('report' for everything before photos existed).
 if (!cols("job_files").includes("kind")) db.exec("ALTER TABLE job_files ADD COLUMN kind TEXT NOT NULL DEFAULT 'report'");
 if (!cols("jobs").includes("photos_done_at")) db.exec("ALTER TABLE jobs ADD COLUMN photos_done_at TEXT NOT NULL DEFAULT ''");
@@ -88,8 +92,8 @@ export const portalUrl = (role) => {
 };
 
 /* ---------- accounts ---------- */
-export const account = (id) => db.prepare("SELECT id, role, email, name, phone, approved FROM portal_accounts WHERE id = ?").get(id);
-export const contractors = () => db.prepare(`SELECT a.id, a.email, a.name, a.phone, a.trade, a.approved, a.created_at,
+export const account = (id) => db.prepare("SELECT id, role, email, name, phone, approved, invited FROM portal_accounts WHERE id = ?").get(id);
+export const contractors = () => db.prepare(`SELECT a.id, a.email, a.name, a.phone, a.trade, a.approved, a.invited, a.created_at,
   (SELECT COUNT(*) FROM jobs j WHERE j.contractor_id = a.id AND j.status != 'done') AS open_jobs
   FROM portal_accounts a WHERE role = 'contractor' ORDER BY a.approved, a.name, a.email`).all().map((r) => ({ ...r }));
 export function addContractor(b, fail) {
@@ -100,6 +104,24 @@ export function addContractor(b, fail) {
   const a = account(Number(db.prepare("INSERT INTO portal_accounts (role, email, name, phone) VALUES ('contractor',?,?,?)").run(email, name, phone).lastInsertRowid));
   welcome(a);
   return a;
+}
+/** The account to give a job to when only an email address is known. Nothing else about them is filled in by us. */
+export function invitee(rawEmail, fail) {
+  const email = norm(rawEmail);
+  if (!EMAIL.test(email)) fail("Enter the contractor's email address");
+  const old = db.prepare("SELECT id, approved FROM portal_accounts WHERE role = 'contractor' AND email = ?").get(email);
+  if (old) { if (!old.approved) fail("They've signed up already: approve them first"); return old.id; }
+  return Number(db.prepare("INSERT INTO portal_accounts (role, email, invited) VALUES ('contractor',?,1)").run(email).lastInsertRowid);
+}
+const needsDetails = (a) => !!a.invited && !a.name;
+/** An invited contractor's own details, given after they've proved the email is theirs. */
+export function saveDetails(a, b, fail) {
+  if (!needsDetails(a)) fail("Your details are already saved");
+  const name = one(b.name, 100), phone = one(b.phone, 40), trade = one(b.trade, 100);
+  if (name.length < 2) fail("Enter your name or business name");
+  if (phone.replace(/\D/g, "").length < 7) fail("Enter a phone number we can reach you on");
+  db.prepare("UPDATE portal_accounts SET name = ?, phone = ?, trade = ? WHERE id = ?").run(name, phone, trade, a.id);
+  notify("contractor_joined", { id: 0, title: name, name, email: a.email, phone, service: trade });
 }
 export function approveContractor(id) {
   const a = account(id);
@@ -203,7 +225,7 @@ export function verifyLogin(role, challenge, code, fail) {
   db.prepare("DELETE FROM portal_challenges WHERE id = ?").run(c.id);
   return newSession(c.account_id);
 }
-export const sessionAccount = (token, role) => token ? db.prepare(`SELECT a.id, a.role, a.email, a.name, a.phone, a.approved FROM portal_sessions s JOIN portal_accounts a ON a.id = s.account_id
+export const sessionAccount = (token, role) => token ? db.prepare(`SELECT a.id, a.role, a.email, a.name, a.phone, a.approved, a.invited FROM portal_sessions s JOIN portal_accounts a ON a.id = s.account_id
   WHERE s.token_hash = ? AND s.expires_at > ? AND a.role = ?`).get(sha(token), Date.now(), role) : null;
 export const logout = (token) => token && db.prepare("DELETE FROM portal_sessions WHERE token_hash = ?").run(sha(token));
 
@@ -238,7 +260,7 @@ export function customerHome(a) {
   try { bookings = db.prepare("SELECT id, status, address, postcode, frequency, first_date, visits, token FROM bookings WHERE email = ? COLLATE NOCASE AND status != 'pending' ORDER BY id DESC").all(a.email).map((r) => ({ ...r })); } catch { /* bookings table not created */ }
   return { me: { email: a.email, name: a.name }, jobs, invoices, bookings, owed_pence: invoices.filter((i) => i.state !== "void").reduce((n, i) => n + Math.max(0, i.balance_pence), 0) };
 }
-export const contractorHome = (a) => !a.approved ? { me: { email: a.email, name: a.name }, pending: true, jobs: [] } : ({ me: { email: a.email, name: a.name },
+export const contractorHome = (a) => !a.approved ? { me: { email: a.email, name: a.name }, pending: true, jobs: [] } : needsDetails(a) ? { me: { email: a.email, name: "" }, needs_details: true, jobs: [] } : ({ me: { email: a.email, name: a.name },
   office_phone: acc.getSettings().business_phone, ai: rooms.available(),
   calendar: !!db.prepare("SELECT cal_hash FROM portal_accounts WHERE id = ?").get(a.id)?.cal_hash,
   jobs: db.prepare("SELECT * FROM jobs WHERE contractor_id = ? ORDER BY (photos_done_at != '' OR status = 'done'), due_date = '', due_date, id").all(a.id).map(contractorJob) });
@@ -310,8 +332,8 @@ export function reschedule(a, jobId, b, fail) {
 
 /* ---------- emails to contractors ---------- */
 const mail = (a, kind, jobId, subject, lines) => send({ jobId, kind, to: a.email, subject, replyTo: acc.getSettings().business_email || undefined,
-  text: `Hello ${a.name || ""},\n\n${lines.join("\n")}\n\nOpen your dashboard: ${portalUrl("contractor")}\n\nThank you,\n${PORTAL_NAME}`,
-  html: `<div style="font-family:system-ui,Arial,sans-serif;max-width:560px;margin:auto;color:#0F172A"><p>Hello ${esc(a.name)},</p>${lines.map((l) => `<p>${esc(l)}</p>`).join("")}
+  text: `Hello${a.name ? ` ${a.name}` : ""},\n\n${lines.join("\n")}\n\nOpen your dashboard: ${portalUrl("contractor")}\n\nThank you,\n${PORTAL_NAME}`,
+  html: `<div style="font-family:system-ui,Arial,sans-serif;max-width:560px;margin:auto;color:#0F172A"><p>Hello${a.name ? ` ${esc(a.name)}` : ""},</p>${lines.map((l) => `<p>${esc(l)}</p>`).join("")}
 <p><a href="${esc(portalUrl("contractor"))}" style="background:#FF6A1A;color:#0B1B3A;font-weight:bold;padding:10px 16px;border-radius:6px;text-decoration:none;display:inline-block">Open your dashboard</a></p><p>Thank you,<br>${PORTAL_NAME}</p></div>` });
 /** Tell a contractor their invoice has been paid. */
 export function emailPaid(inv) {
@@ -324,6 +346,8 @@ export function emailAssigned(jobId) {
   const a = j?.contractor_id ? account(j.contractor_id) : null;
   if (!a?.approved || j.status === "done" || j.photos_done_at) return;
   const date = j.due_date ? new Date(j.due_date + "T00:00:00Z").toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }) : "not set yet";
+  if (needsDetails(a)) return mail(a, "contractor_invite", j.id, `Please sign up to view your job: ${j.address || j.title}`, [`${PORTAL_NAME} has a job for you.`, ...(j.address ? [`Address: ${j.address}`] : []), `Date: ${date}`,
+    `Please sign up to view it: open the dashboard below, enter this email address (${a.email}) and we'll send you a 6-digit code. Then fill in your details.`]);
   return mail(a, "contractor_new_job", j.id, `New job: ${j.address || j.title}`, ["You have a new job.", `Job: ${j.title}`, ...(j.address ? [`Address: ${j.address}`] : []), `Date: ${date}`,
     ...(j.pay_pence > 0 ? [`Pay: ${acc.gbp(j.pay_pence)}`] : []), "Open your dashboard to check it, accept it, change the date or add a note."]);
 }
@@ -388,7 +412,7 @@ export async function sendReport(jobId, buf, rawName, fail) {
   const fileId = Number(db.prepare("INSERT INTO job_files (job_id, kind, filename, size, data) VALUES (?,?,?,?,?)").run(j.id, "report", filename, buf.length, buf).lastInsertRowid);
   const s = acc.getSettings();
   db.prepare("INSERT INTO job_updates (job_id, author, text) VALUES (?,?,?)").run(j.id, s.business_name || "Office", "Your report is ready.");
-  if (j.status !== "done") moveJob(j.id, "done");
+  if (j.status !== "done") { moveJob(j.id, "done"); visits.rollOver(j.id); }
 
   let invoice = null, problem = "";
   const existing = jobInvoice(j.id);
