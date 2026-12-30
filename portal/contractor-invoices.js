@@ -38,6 +38,8 @@ CREATE TABLE IF NOT EXISTS contractor_invoices (
   UNIQUE (account_id, job_id)
 );
 `);
+// What's on the invoice, for showing it on screen. Saved with the PDF, so both always say the same.
+if (!db.prepare("PRAGMA table_info(contractor_invoices)").all().some((c) => c.name === "data")) db.exec("ALTER TABLE contractor_invoices ADD COLUMN data TEXT NOT NULL DEFAULT ''");
 
 const FIELDS = { business_name: 120, address: 300, email: 200, phone: 40, company_number: 20, vat_number: 20, bank_name: 100, sort_code: 8, account_number: 8 };
 const NEEDED = ["business_name", "address", "bank_name", "sort_code", "account_number"];
@@ -113,18 +115,18 @@ export async function autoInvoice(jobId) {
     const issue = new Date().toLocaleDateString("en-CA", { timeZone: "Europe/London" });
     const due = new Date(Date.parse(issue + "T00:00:00Z") + DUE_DAYS * 864e5).toISOString().slice(0, 10);
     const number = nextNumber(a);
-    const pdf = await invoicePdf(
-      { number, customer_name: us.business_name, customer_address: us.business_address, issue_date: issue, due_date: due, vat_rate: VAT_RATE,
-        lines: [{ description: `${j.title}${j.address ? `, ${j.address}` : ""}`.slice(0, 300), qty: 1, unit_pence: net }], net_pence: net, vat_pence: vat, total_pence: net + vat, paid_pence: 0, notes: "" },
-      { business_name: me.business_name, business_address: me.address, business_email: me.email || a.email, business_phone: me.phone,
-        company_number: me.company_number, vat_registered: vatOn ? "1" : "0", vat_number: me.vat_number, logo: p.logo ? Buffer.from(p.logo) : null,
-        payment_details: `Account name: ${me.bank_name}\nSort code: ${me.sort_code}\nAccount number: ${me.account_number}`, invoice_footer: "" },
-      { gbp: acc.gbp, date: longDate });
+    const inv = { number, customer_name: us.business_name, customer_address: us.business_address, issue_date: issue, due_date: due, vat_rate: VAT_RATE,
+      lines: [{ description: `${j.title}${j.address ? `, ${j.address}` : ""}`.slice(0, 300), qty: 1, unit_pence: net }], net_pence: net, vat_pence: vat, total_pence: net + vat, paid_pence: 0, notes: "" };
+    const from = { business_name: me.business_name, business_address: me.address, business_email: me.email || a.email, business_phone: me.phone,
+      company_number: me.company_number, vat_registered: vatOn ? "1" : "0", vat_number: me.vat_number,
+      payment_details: `Account name: ${me.bank_name}\nSort code: ${me.sort_code}\nAccount number: ${me.account_number}`, invoice_footer: "" };
+    const logo = p.logo ? Buffer.from(p.logo) : null;
+    const pdf = await invoicePdf(inv, { ...from, logo }, { gbp: acc.gbp, date: longDate });
     // Checked again: something else may have made one, or taken the number, while the PDF was being drawn.
     if (invoiced(j.id)) return false;
     if (nextNumber(a) !== number) return autoInvoice(jobId);
-    db.prepare("INSERT INTO contractor_invoices (account_id, job_id, number, from_name, address, issue_date, total_pence, pdf) VALUES (?,?,?,?,?,?,?,?)")
-      .run(a.id, j.id, number, me.business_name, j.address || j.title, issue, net + vat, pdf);
+    db.prepare("INSERT INTO contractor_invoices (account_id, job_id, number, from_name, address, issue_date, total_pence, pdf, data) VALUES (?,?,?,?,?,?,?,?,?)")
+      .run(a.id, j.id, number, me.business_name, j.address || j.title, issue, net + vat, pdf, JSON.stringify({ inv, from, logo: logo?.toString("base64") || "" }));
     notify("contractor_invoice", getJob(j.id), { by: me.business_name, number, amount: acc.gbp(net + vat) });
     return true;
   } catch (e) { console.error(`contractor invoice for job ${jobId}:`, e.message); return false; }
@@ -140,6 +142,24 @@ export const waiting = () => db.prepare(`SELECT j.id AS job_id, j.address, j.tit
 export function pdfOf(id, a) {
   const r = db.prepare("SELECT account_id, number, pdf FROM contractor_invoices WHERE id = ?").get(id);
   return r && (!a || r.account_id === a.id) ? { filename: `invoice-${r.number.replace(/[^\w.-]/g, "-")}.pdf`, data: Buffer.from(r.pdf) } : null;
+}
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const lines = (list) => list.filter(Boolean).map(esc).join("\n");
+/** The invoice as a page, to show inside the portal and the admin. Same access rule as the PDF. */
+export function viewOf(id, a, css) {
+  const r = db.prepare("SELECT account_id, data FROM contractor_invoices WHERE id = ?").get(id);
+  if (!r || (a && r.account_id !== a.id)) return null;
+  const page = (body) => `<!doctype html><html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Invoice</title><link rel="stylesheet" href="${css}"></head><body>${body}</body></html>`;
+  if (!r.data) return page("<p>No preview for this invoice. Use Download.</p>");
+  const { inv, from: f, logo } = JSON.parse(r.data), vat = f.vat_registered === "1";
+  return page(`${logo ? `<img class="logo" src="data:image/png;base64,${logo}" alt="">` : ""}
+<h1>${vat ? "VAT invoice" : "Invoice"}</h1><p>${esc(inv.number)}</p>
+<div class="parties"><div><b>${esc(f.business_name)}</b><p>${lines([f.business_address, f.company_number && `Company no. ${f.company_number}`, vat && `VAT no. ${f.vat_number}`, f.business_email, f.business_phone])}</p></div>
+<div class="to"><b>Bill to</b><p>${lines([inv.customer_name, inv.customer_address])}</p></div></div>
+<p>Invoice date: ${esc(longDate(inv.issue_date))}\nDue date: ${esc(longDate(inv.due_date))}</p>
+<table><tr><th>Description</th><th>Amount</th></tr>${inv.lines.map((l) => `<tr><td>${esc(l.description)}</td><td>${acc.gbp(l.unit_pence)}</td></tr>`).join("")}</table>
+<table class="sums"><tr><td>Subtotal</td><td>${acc.gbp(inv.net_pence)}</td></tr>${vat ? `<tr><td>VAT at ${inv.vat_rate}%</td><td>${acc.gbp(inv.vat_pence)}</td></tr>` : ""}<tr class="total"><td>Total</td><td>${acc.gbp(inv.total_pence)}</td></tr></table>
+<b>How to pay</b><p>${esc(f.payment_details)}</p>`);
 }
 export const allInvoices = () => db.prepare(`SELECT ${COLS} FROM contractor_invoices ORDER BY (paid_at != ''), id DESC`).all().map((r) => ({ ...r }));
 export const setPaid = (id, paid) => db.prepare("UPDATE contractor_invoices SET paid_at = CASE WHEN ? THEN datetime('now') ELSE '' END WHERE id = ?").run(paid ? 1 : 0, id).changes > 0;

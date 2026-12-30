@@ -172,11 +172,13 @@ function contractor(d) {
   show(tab);
 }
 let tab = "jobs";
-const pdfLink = (i) => h("a", { href: `${API}/invoices/${i.id}/pdf`, target: "_blank", rel: "noopener" }, "View invoice");
+const pdfLink = (i) => h("a", { href: `${API}/invoices/${i.id}/pdf`, download: true }, "Download PDF");
+const preview = (i) => h("iframe", { class: "invoice", src: `${API}/invoices/${i.id}/view`, title: `Invoice ${i.number}`, loading: "lazy" });
 function invoicesView(d) {
-  return [h("h1", {}, "Your invoices"), d.invoices.length ? h("div", { class: "box" }, h("ul", { class: "plain" }, d.invoices.map((i) => h("li", { class: "row" },
-    h("span", {}, h("strong", {}, i.number), ` · ${gbp(i.total_pence)} · ${day(i.issue_date)}`, h("br"), h("span", { class: "muted" }, i.address)),
-    h("span", {}, h("span", { class: `chip ${i.paid_at ? "paid" : "due"}` }, i.paid_at ? "Paid" : "Awaiting payment"), " ", pdfLink(i))))))
+  return [h("h1", {}, "Your invoices"), d.invoices.length ? d.invoices.map((i) => h("div", { class: "box" },
+    h("div", { class: "row" }, h("span", {}, h("strong", {}, i.number), ` · ${gbp(i.total_pence)} · ${day(i.issue_date)}`),
+      h("span", {}, h("span", { class: `chip ${i.paid_at ? "paid" : "due"}` }, i.paid_at ? "Paid" : "Awaiting payment"), " ", pdfLink(i))),
+    preview(i)))
     : h("div", { class: "box" }, h("p", {}, "No invoices yet. One is made for you each time you press Job done."))];
 }
 // Whatever picture they choose is redrawn as a small PNG here, so a huge phone photo is fine.

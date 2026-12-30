@@ -257,14 +257,17 @@ function ToPayDialog({ payables, reload, onClose }: { payables: Payables | null;
         <div className="body">
           <div className="sec">
             {list.map((i) => (
-              <div key={i.id} className="task">
+              <div key={i.id}>
+              <div className="task">
                 <span>{i.from_name} · {i.number} · {money(i.total_pence)} · {fmtDay(i.issue_date)}<br /><small>{i.paid_at ? "Paid" : "Need to pay"} · {i.address}</small></span>
-                <a className="btn" href={`${BASE}/api/contractor-invoices/${i.id}/pdf`} target="_blank" rel="noopener">View</a>
+                <a className="btn" href={`${BASE}/api/contractor-invoices/${i.id}/pdf`} download>Download</a>
                 <button type="button" className={"btn" + (i.paid_at ? "" : " primary")} onClick={guard(async () => { await api("POST", `/api/contractor-invoices/${i.id}/paid`, { paid: !i.paid_at }); await reload(); })}>{i.paid_at ? "Undo paid" : "Mark paid"}</button>
                 <button type="button" title="Delete" aria-label={"Delete invoice " + i.number} onClick={guard(async () => {
                   if (!(await confirm({ title: `Delete invoice ${i.number}?`, message: "To make it again with a different amount, change the contractor pay on the job and save.", action: "Delete" }))) return;
                   await api("DELETE", `/api/contractor-invoices/${i.id}`); await reload();
                 })}>×</button>
+              </div>
+              <iframe src={`${BASE}/api/contractor-invoices/${i.id}/view`} title={`Invoice ${i.number}`} loading="lazy" style={{ width: "100%", height: 560, border: "1px solid var(--line)", borderRadius: 8, background: "#fff" }} />
               </div>
             ))}
             {waiting.map((w) => (

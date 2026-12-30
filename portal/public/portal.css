@@ -33,3 +33,4 @@ details.box summary{cursor:pointer}
 .linkish{background:none;border:0;color:#b3261e;font:inherit;cursor:pointer;padding:0}
 .mylogo{display:block;max-width:220px;max-height:90px;margin:.4rem 0}.linkish.plainlink{color:#1D3A78;text-decoration:underline}
 details{margin-top:.8rem}details summary{cursor:pointer}
+iframe.invoice{display:block;width:100%;height:640px;border:1px solid #DCE3F0;border-radius:8px;margin-top:.8rem;background:#fff}

@@ -17,9 +17,17 @@ export function invoicePdf(inv, s, { gbp, date }) {
   const plain = (t, opts = {}) => doc.font("Helvetica").fontSize(10).text(t, { width: W, ...opts });
   if (s.logo) { doc.image(s.logo, L, doc.page.margins.top, { fit: [180, 70] }); doc.x = L; doc.y = doc.page.margins.top + 84; }
   bold(vat ? "VAT invoice" : "Invoice", 22); plain(inv.number || ""); doc.moveDown();
-  bold(s.business_name || "");
-  plain([s.business_address, s.company_number && `Company no. ${s.company_number}`, vat && s.vat_number && `VAT no. ${s.vat_number}`, s.business_email, s.business_phone].filter(Boolean).join("\n"));
-  doc.moveDown(); bold("Bill to"); plain([inv.customer_name, inv.customer_address].filter(Boolean).join("\n"));
+  // Who it's from on the left, who it's to on the right.
+  const top = doc.y, half = W / 2 - 12;
+  const column = (x, align, name, lines) => {
+    doc.font("Helvetica-Bold").fontSize(10).text(name, x, top, { width: half, align });
+    doc.font("Helvetica").text(lines.filter(Boolean).join("\n"), x, doc.y, { width: half, align });
+    return doc.y;
+  };
+  const end = Math.max(
+    column(L, "left", s.business_name || "", [s.business_address, s.company_number && `Company no. ${s.company_number}`, vat && s.vat_number && `VAT no. ${s.vat_number}`, s.business_email, s.business_phone]),
+    column(L + W - half, "right", "Bill to", [inv.customer_name, inv.customer_address]));
+  doc.x = L; doc.y = end;
   doc.moveDown(); plain(`Invoice date: ${date(inv.issue_date)}\nDue date: ${date(inv.due_date)}`); doc.moveDown(1.5);
 
   const cols = [W - 210, 40, 80, 90];

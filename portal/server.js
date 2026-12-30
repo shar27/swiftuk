@@ -500,7 +500,7 @@ route("POST", "/api/p/contractor/jobs/(\\d+)/done", async (req, res, m) => {
 // Contractors: their profile, and their invoices to us.
 const sendPdf = (res, f) => {
   if (!f) fail("Invoice not found", 404);
-  res.writeHead(200, { "Content-Type": "application/pdf", "Content-Disposition": `inline; filename="${f.filename}"`, "Content-Length": f.data.length, "Cache-Control": "private, no-store" });
+  res.writeHead(200, { "Content-Type": "application/pdf", "Content-Disposition": `attachment; filename="${f.filename}"`, "Content-Length": f.data.length, "Cache-Control": "private, no-store" });
   res.end(f.data);
 };
 route("POST", "/api/p/contractor/profile", async (req, res, _m, b) => {
@@ -515,6 +515,14 @@ route("GET", "/api/p/contractor/logo", (req, res) => {
 route("POST", "/api/p/contractor/logo", (req, res, _m, buf) => json(res, 200, { profile: ci.saveLogo(pme(req, "contractor"), buf, fail) }), { open: true, raw: true, limit: 1_000_000 });
 route("DELETE", "/api/p/contractor/logo", (req, res) => json(res, 200, { profile: ci.removeLogo(pme(req, "contractor")) }), { open: true });
 route("GET", "/api/p/contractor/invoices/(\\d+)/pdf", (req, res, m) => sendPdf(res, ci.pdfOf(idOf(m), pme(req, "contractor"))), { open: true });
+// The same invoice as a page, shown in a frame on our own pages only.
+const sendView = (res, html) => {
+  if (!html) fail("Invoice not found", 404);
+  res.writeHead(200, { "Content-Type": TYPES[".html"], "Cache-Control": "private, no-store", "Content-Security-Policy": "default-src 'none'; style-src 'self'; img-src data:; frame-ancestors 'self'; base-uri 'none'; form-action 'none'" });
+  res.end(html);
+};
+route("GET", "/api/p/contractor/invoices/(\\d+)/view", (req, res, m) => sendView(res, ci.viewOf(idOf(m), pme(req, "contractor"), `${portalHost(req) ? "" : BASE}/invoice-view.css`)), { open: true });
+route("GET", "/api/contractor-invoices/(\\d+)/view", (req, res, m) => sendView(res, ci.viewOf(idOf(m), null, `${BASE}/invoice-view.css`)));
 route("GET", "/api/contractor-invoices", (req, res) => json(res, 200, { invoices: ci.allInvoices(), waiting: ci.waiting() }));
 route("GET", "/api/contractor-invoices/(\\d+)/pdf", (req, res, m) => sendPdf(res, ci.pdfOf(idOf(m), null)));
 route("POST", "/api/contractor-invoices/(\\d+)/paid", (req, res, m, b) => { if (!ci.setPaid(idOf(m), !!b.paid)) fail("Invoice not found", 404); json(res, 200, { ok: true }); });
@@ -525,7 +533,7 @@ route("DELETE", "/api/contractor-invoices/(\\d+)", (req, res, m) => { if (!ci.de
 const DIST = process.env.WEB_DIST || path.join(here, "web", "dist");
 const APP_PAGES = new Set(["/", "/index.html", "/login", "/inspections", "/leads", "/accounting"]);
 // Served to the public invoice page (rendered by accounting.js), so they stay as plain files.
-const PUBLIC_FILES = { "/invoice.css": "invoice.css", "/invoice.js": "invoice.js", "/invoice-pay.js": "invoice-pay.js", "/portal.css": "portal.css", "/portal.js": "portal.js", "/logo.svg": "logo.svg" };
+const PUBLIC_FILES = { "/invoice.css": "invoice.css", "/invoice.js": "invoice.js", "/invoice-pay.js": "invoice-pay.js", "/portal.css": "portal.css", "/portal.js": "portal.js", "/logo.svg": "logo.svg", "/invoice-view.css": "invoice-view.css" };
 // The customer and contractor portals: one page each, at /customer and /contractor, or at the root of their own host
 // (CUSTOMER_HOST=customer.example.co.uk, CONTRACTOR_HOST=contractor.example.co.uk, both pointed at this server).
 // A portal host can also reach us through a Cloudflare Worker (see contractor-proxy/), which names it in X-Portal-Host.
@@ -558,7 +566,7 @@ export const server = http.createServer(async (req, res) => {
     if (onPortalHost) {
       // Its own host: the portal page at the root, its API and files, nothing of the admin.
       if (pathname === "/") { if (req.method !== "GET") throw new HttpError(404, "Not found"); return portalPage(res, onPortalHost, ""); }
-      const ok = pathname.startsWith(`/api/p/${onPortalHost}/`) || pathname === "/portal.css" || pathname === "/portal.js" || pathname === "/logo.svg" || (onPortalHost === "contractor" && pathname.startsWith("/cal/")); // invoice links point at BASE_URL, so they open on the main address
+      const ok = pathname.startsWith(`/api/p/${onPortalHost}/`) || pathname === "/portal.css" || pathname === "/portal.js" || pathname === "/logo.svg" || pathname === "/invoice-view.css" || (onPortalHost === "contractor" && pathname.startsWith("/cal/")); // invoice links point at BASE_URL, so they open on the main address
       if (!ok) throw new HttpError(404, "Not found");
     } else if (BASE) {
       if (pathname === BASE) { res.writeHead(302, { Location: BASE + "/" }); return res.end(); }

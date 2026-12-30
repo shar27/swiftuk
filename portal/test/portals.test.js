@@ -280,6 +280,10 @@ test("contractor accepts a job, presses Job done, and their invoice to us appear
   const pdf = await k("GET", `/api/p/contractor/invoices/${invoice.id}/pdf`);
   assert.equal(Buffer.from(await pdf.arrayBuffer()).subarray(0, 5).toString(), "%PDF-");
   assert.equal((await other("GET", `/api/p/contractor/invoices/${invoice.id}/pdf`)).status, 404);
+  const view = await k("GET", `/api/p/contractor/invoices/${invoice.id}/view`);
+  assert.match(view.headers.get("content-security-policy"), /frame-ancestors 'self'/);
+  assert.match(await view.text(), /Pat Plumbing[\s\S]*Bill to[\s\S]*Test Co/);
+  assert.equal((await other("GET", `/api/p/contractor/invoices/${invoice.id}/view`)).status, 404);
   assert.equal((await other("GET", "/api/contractor-invoices")).status, 401, "contractors can't use the office list");
 });
 
