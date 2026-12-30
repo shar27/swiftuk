@@ -8,7 +8,7 @@
     "node": ">=22.5"
   },
   "scripts": {
-    "start": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env server.js",
+    "start": "exec node --disable-warning=ExperimentalWarning --env-file-if-exists=.env server.js",
     "dev": "node --disable-warning=ExperimentalWarning --watch --env-file-if-exists=.env server.js",
     "test": "node --disable-warning=ExperimentalWarning --test test/*.test.js",
     "user": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env scripts/users.js",

@@ -68,7 +68,7 @@ export default function JobsPage() {
   const [bills, setBills] = useState(false);
   const [crew, setCrew] = useState<Contractor[]>([]);
   const loadCrew = useCallback(async () => setCrew((await api<{ contractors: Contractor[] }>("GET", "/api/portal/contractors")).contractors), []);
-  useEffect(() => { loadCrew().catch(() => {}); }, [loadCrew]);
+  useEffect(() => { loadCrew().catch(() => {}); }, [loadCrew, board, open, people]); // new sign-ups appear without a reload
   const [payables, setPayables] = useState<Payables | null>(null);
   const loadPayables = useCallback(async () => setPayables(await api<Payables>("GET", "/api/contractor-invoices")), []);
   useEffect(() => { loadPayables().catch(() => {}); }, [loadPayables, board]); // again whenever the board refreshes
@@ -158,7 +158,7 @@ export default function JobsPage() {
           })}
         </div>
       </main>
-      {open !== null && <JobDialog board={board} crew={crew} jobId={open === "new" ? null : open} reload={load} onClose={() => setOpen(null)} />}
+      {open !== null && <JobDialog board={board} crew={crew} reloadCrew={loadCrew} jobId={open === "new" ? null : open} reload={load} onClose={() => setOpen(null)} />}
       {cal && <CalendarDialog onClose={() => setCal(false)} />}
       {bills && <ToPayDialog payables={payables} reload={loadPayables} onClose={() => setBills(false)} />}
       {people && <ContractorsDialog crew={crew} reload={loadCrew} onClose={() => setPeople(false)} />}
@@ -346,7 +346,7 @@ function ContractorsDialog({ crew, reload, onClose }: { crew: Contractor[]; relo
   );
 }
 
-function JobDialog({ board, crew, jobId, reload, onClose }: { board: Board; crew: Contractor[]; jobId: number | null; reload: () => Promise<void>; onClose: () => void }) {
+function JobDialog({ board, crew, reloadCrew, jobId, reload, onClose }: { board: Board; crew: Contractor[]; reloadCrew: () => Promise<void>; jobId: number | null; reload: () => Promise<void>; onClose: () => void }) {
   const { toast, guard } = useToast();
   const confirm = useConfirm();
   const isNew = jobId == null;
@@ -434,7 +434,11 @@ function JobDialog({ board, crew, jobId, reload, onClose }: { board: Board; crew
               <select id="f-priority" value={f.priority} onChange={set("priority")}>{[["low", "Low"], ["normal", "Normal"], ["high", "High"], ["urgent", "Urgent"]].map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select></div>
             <div><label htmlFor="f-due_date">Due date (shows in calendars)</label><input id="f-due_date" type="date" value={f.due_date ?? ""} onChange={set("due_date")} /></div>
             <div><label htmlFor="f-contractor">Contractor</label>
-              <select id="f-contractor" value={f.contractor} onChange={set("contractor")}><option value="">Not assigned</option>{crew.filter((c) => c.approved || String(c.id) === f.contractor).map((c) => <option key={c.id} value={c.id}>{c.name || c.email}</option>)}</select></div>
+              <select id="f-contractor" value={f.contractor} onChange={set("contractor")}><option value="">Not assigned</option>{crew.map((c) => <option key={c.id} value={c.id}>{c.name || c.email}{c.approved ? "" : " (new sign-up)"}</option>)}</select>
+              {crew.filter((c) => String(c.id) === f.contractor && !c.approved).map((c) => (
+                <p key={c.id} className="sub">{c.email}{c.phone ? `, ${c.phone}` : ""}{c.trade ? `, ${c.trade}` : ""}. Approve them before saving.{" "}
+                  <button type="button" className="btn" onClick={guard(async () => { await api("POST", `/api/portal/contractors/${c.id}/approve`); await reloadCrew(); toast(`${c.name || c.email} approved`); })}>Approve</button></p>
+              ))}</div>
             <div><label htmlFor="f-price">Price to invoice (£)</label><input id="f-price" inputMode="decimal" value={f.price} onChange={set("price")} placeholder="Invoiced when the report is uploaded" maxLength={12} /></div>
             <div><label htmlFor="f-pay">Contractor pay (£)</label><input id="f-pay" inputMode="decimal" value={f.pay} onChange={set("pay")} placeholder="Their invoice is made at Job done" maxLength={12} />
               {!!job?.pay_pence && extras && <small className="sub">{extras.accepted_at ? "Accepted by the contractor" : "Not accepted yet"}</small>}</div>

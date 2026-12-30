@@ -700,6 +700,8 @@ export const server = http.createServer(async (req, res) => {
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const port = Number(process.env.PORT) || 3000;
   server.listen(port, () => console.log(`Job board running on http://localhost:${port}  (email: ${process.env.RESEND_API_KEY ? "Resend enabled" : "NOT sending, no RESEND_API_KEY"}, Revolut: ${bank.configured() ? (process.env.REVOLUT_ENV === "sandbox" ? "sandbox" : "live") : "off"})`));
+  // Each deploy stops the old copy with SIGTERM. Exit cleanly, or the host reports it as a crash.
+  for (const sig of ["SIGTERM", "SIGINT"]) process.once(sig, () => { server.close(() => process.exit(0)); setTimeout(() => process.exit(0), 3000).unref(); });
   squareSync.startSchedule(); bank.startSchedule();
   bookings.startSchedule();
 outreach.startSchedule();
