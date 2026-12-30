@@ -24,6 +24,9 @@ Two steps: **username + password**, then a **6-digit code emailed** to the accou
 - With no `RESEND_API_KEY`, codes are printed in the server console instead of emailed (dev only).
 - Sign-in codes use Resend too, so see the sender note below: with `onboarding@resend.dev`, only your own Resend account's email receives them.
 
+## Square payments
+Accounting → **Square** lists card payments and Square's bank deposits (read-only; synced every 15 minutes). From the day it is first switched on, each payment is counted as a sale, Square's fee as an expense, refunds are taken off, and the matching bank deposit is marked **Transfer** so nothing is counted twice. Earlier payments are shown but not added, because past figures already include the deposits.
+
 ## Customer and contractor portals
 Two more sign-ins sit beside the admin, at `/customer` and `/contractor`. To give them their own addresses, point `customer.<domain>` and `contractor.<domain>` at this server and set `CUSTOMER_HOST` and `CONTRACTOR_HOST` to those names. On those hosts only the portal page and its own API answer; the admin doesn't.
 - **Signing in:** an email address, then a 6-digit emailed code. There are no passwords. Sessions last 30 days.

@@ -116,13 +116,14 @@ function customer(d) {
   let tab = d.owed_pence > 0 ? "invoices" : "jobs";
   const body = h("div");
   const tabs = h("div", { class: "tabs", role: "tablist" });
+  const pages = [["jobs", `Jobs (${d.jobs.length})`], ["invoices", `Invoices${d.owed_pence ? ` · ${gbp(d.owed_pence)} to pay` : ""}`], ["book", "Book a visit"]];
   const show = () => {
-    tabs.replaceChildren(...[["jobs", `Jobs (${d.jobs.length})`], ["invoices", `Invoices${d.owed_pence ? ` · ${gbp(d.owed_pence)} to pay` : ""}`], ["book", "Book a visit"]]
+    tabs.replaceChildren(...pages
       .map(([k, t]) => h("button", { type: "button", role: "tab", "aria-selected": String(tab === k), onclick: () => { tab = k; show(); } }, t)));
     body.replaceChildren(...(tab === "jobs" ? jobsList(d) : tab === "invoices" ? invoiceList(d) : [bookForm(d)]));
   };
   show();
-  app.replaceChildren(top(d.me), h("main", {}, h("p", { class: "muted" }, `Signed in as ${d.me.email}`), tabs, body));
+  app.replaceChildren(top(d.me, pages, (id) => { tab = id; show(); }), h("main", {}, h("p", { class: "muted" }, `Signed in as ${d.me.email}`), tabs, body));
 }
 function jobsList(d) {
   const visits = d.bookings.map((b) => h("div", { class: "box" }, h("div", { class: "row" }, h("h2", {}, `Inspection visits · ${b.address}, ${b.postcode}`), h("span", { class: `chip ${b.status === "active" ? "" : "done"}` }, b.status === "active" ? "Active" : "Stopped")),

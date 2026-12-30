@@ -1,6 +1,6 @@
 import type { Settings } from "../types";
 
-export const TABS = [["overview", "Overview"], ["invoices", "Invoices"], ["transactions", "Transactions"], ["reports", "Reports"], ["settings", "Settings"]] as const;
+export const TABS = [["overview", "Overview"], ["invoices", "Invoices"], ["transactions", "Transactions"], ["square", "Square"], ["reports", "Reports"], ["settings", "Settings"]] as const;
 export type Tab = (typeof TABS)[number][0];
 export const STATE_LABEL: Record<string, string> = { draft: "Draft", due: "Awaiting payment", part_paid: "Part paid", overdue: "Overdue", paid: "Paid", void: "Void" };
 export const PRESETS = [["fy", "This financial year"], ["lastfy", "Last financial year"], ["month", "This month"], ["lastmonth", "Last month"], ["3m", "Last 3 months"], ["custom", "Custom dates"]] as const;

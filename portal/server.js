@@ -10,6 +10,7 @@ import * as auth from "./auth.js";
 import * as acc from "./accounting.js";
 import * as insp from "./inspections.js";
 import * as bank from "./revolut.js";
+import * as squareSync from "./square-sync.js";
 import * as assist from "./assist.js";
 import * as leads from "./leads.js";
 import * as chat from "./chat.js";
@@ -529,6 +530,13 @@ route("GET", "/api/contractor-invoices/(\\d+)/pdf", (req, res, m) => sendPdf(res
 route("POST", "/api/contractor-invoices/(\\d+)/paid", (req, res, m, b) => { if (!ci.setPaid(idOf(m), !!b.paid)) fail("Invoice not found", 404); json(res, 200, { ok: true }); });
 route("DELETE", "/api/contractor-invoices/(\\d+)", (req, res, m) => { if (!ci.deleteInvoice(idOf(m))) fail("Invoice not found", 404); json(res, 200, { ok: true }); });
 
+/* ---------- Square payments ---------- */
+route("GET", "/api/square", (req, res) => json(res, 200, squareSync.status()));
+route("POST", "/api/square/sync", async (req, res) => {
+  try { await squareSync.sync(); } catch (e) { fail(e.message, 502); }
+  json(res, 200, squareSync.status());
+});
+
 /* ---------- static ---------- */
 // The admin front end is a React app built by `npm run build` into web/dist: one HTML shell for every page, plus hashed files under /assets.
 const DIST = process.env.WEB_DIST || path.join(here, "web", "dist");
@@ -633,11 +641,11 @@ export const server = http.createServer(async (req, res) => {
       return res.end(body);
     }
     // What a phone needs to add a portal to its home screen as an app.
-    const app$ = /^\/(customer|contractor)\.webmanifest$/.exec(pathname);
+    const app$ = /^\/(customer|contractor|admin)\.webmanifest$/.exec(pathname); // admin: never answers on a portal host (see above)
     if (app$) {
-      const role = app$[1], base = onPortalHost ? "" : BASE, start = onPortalHost ? "/" : `${base}/${role}`;
+      const role = app$[1], base = onPortalHost ? "" : BASE, start = onPortalHost ? "/" : role === "admin" ? `${base}/` : `${base}/${role}`;
       res.writeHead(200, { "Content-Type": "application/manifest+json", "Cache-Control": "no-cache" });
-      return res.end(JSON.stringify({ name: `${portals.PORTAL_NAME} ${role === "customer" ? "account" : "contractors"}`, short_name: role === "customer" ? "My account" : "PI Jobs",
+      return res.end(JSON.stringify({ name: `${portals.PORTAL_NAME} ${{ customer: "account", contractor: "contractors", admin: "admin" }[role]}`, short_name: { customer: "My account", contractor: "PI Jobs", admin: "PI Admin" }[role],
         start_url: start, scope: onPortalHost ? "/" : `${base}/`, display: "standalone", background_color: "#FFF7EC", theme_color: "#0B1B3A",
         icons: [192, 512].map((n) => ({ src: `${base}/app-${n}.png`, sizes: `${n}x${n}`, type: "image/png" })) }));
     }
@@ -661,7 +669,8 @@ export const server = http.createServer(async (req, res) => {
     const shell = path.join(DIST, "index.html");
     if (!fs.existsSync(shell)) { res.writeHead(503, { "Content-Type": "text/plain; charset=utf-8" }); return res.end("The admin front end is not built yet. Run: npm run build (in the portal folder)."); }
     res.writeHead(200, { "Content-Type": TYPES[".html"], "Cache-Control": "no-cache" });
-    return res.end(fs.readFileSync(shell, "utf8").replaceAll("__BASE__", BASE));
+    const phone = `<meta name="theme-color" content="#0B1B3A"><link rel="manifest" href="${BASE}/admin.webmanifest"><link rel="apple-touch-icon" href="${BASE}/app-touch.png"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="PI Admin">`;
+    return res.end(fs.readFileSync(shell, "utf8").replace("</head>", `${phone}</head>`).replaceAll("__BASE__", BASE));
   } catch (e) {
     if (e instanceof HttpError) return json(res, e.code, { error: e.message, ...(e.fatal ? { restart: true } : {}) });
     console.error(e); json(res, 500, { error: "Something went wrong" });
@@ -671,7 +680,7 @@ export const server = http.createServer(async (req, res) => {
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const port = Number(process.env.PORT) || 3000;
   server.listen(port, () => console.log(`Job board running on http://localhost:${port}  (email: ${process.env.RESEND_API_KEY ? "Resend enabled" : "NOT sending, no RESEND_API_KEY"}, Revolut: ${bank.configured() ? (process.env.REVOLUT_ENV === "sandbox" ? "sandbox" : "live") : "off"})`));
-  bank.startSchedule();
+  squareSync.startSchedule(); bank.startSchedule();
   bookings.startSchedule();
 outreach.startSchedule();
 }

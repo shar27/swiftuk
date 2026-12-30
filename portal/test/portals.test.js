@@ -162,6 +162,8 @@ test("each portal host serves only its own page and API", async () => {
   // Through the Cloudflare Worker: the host arrives in X-Portal-Host.
   const viaWorker = await new Promise((ok) => http.get(base + "/api/board", { headers: { "X-Portal-Host": "contractor.test" } }, (r) => { r.resume(); ok(r.statusCode); }));
   assert.equal(viaWorker, 404, "the admin API isn't reachable through the contractor address");
+  assert.equal(JSON.parse(await (await real(base + "/admin.webmanifest")).text()).short_name, "PI Admin");
+  assert.equal((await get("contractor.test", "/admin.webmanifest")).status, 404);
   const old = await real(base + "/contractor", { redirect: "manual" });
   assert.equal(old.status, 301); assert.equal(old.headers.get("location"), "https://contractor.test/");
 });

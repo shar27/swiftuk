@@ -208,3 +208,15 @@ table.rep th{font-weight:500}table.rep tr.sub th,table.rep tr.sub td{font-weight
 .pillrow{display:flex;gap:.35rem;flex-wrap:wrap}.sub{color:var(--muted);font-size:.8rem}
 .kv{display:grid;grid-template-columns:max-content 1fr;gap:.25rem 1rem;margin:.6rem 0}.kv dt{color:var(--muted)}.kv dd{margin:0}
 .docview{display:block;width:100%;height:65dvh;border:0}
+/* Phones and narrow screens: the sidebar becomes a bar with a ☰ menu. */
+.burger,.navlink.phone-only{display:none}
+@media(max-width:860px){
+  .side{flex-wrap:wrap;overflow:visible}
+  .burger{display:block;margin-left:auto;font-size:1.4rem;line-height:1;padding:.45rem .75rem;min-height:40px;background:none;color:#fff;border:1px solid rgba(255,255,255,.35);border-radius:8px;cursor:pointer}
+  .side .sidenav,.side .side-foot{display:none}
+  .side.open{max-height:100dvh;overflow-y:auto}
+  .side.open .sidenav,.side.open .side-foot{display:flex;flex-direction:column;align-items:stretch;width:100%;margin:0}
+  .side.open .sidenav a,.side.open .navlink{display:flex;width:100%;min-height:46px}
+  .side.open .sidenav a span,.side.open .navlink span,.side.open .who span{display:inline;font-size:1rem}
+  .side.open .who{display:flex}
+}

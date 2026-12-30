@@ -9,6 +9,7 @@ import { InvoicesView } from "./accounting/Invoices";
 import { OverviewView } from "./accounting/Overview";
 import { ReportsView } from "./accounting/Reports";
 import { SettingsView } from "./accounting/SettingsView";
+import { SquareView } from "./accounting/Square";
 import { SuggestDialog } from "./accounting/SuggestDialog";
 import { AddTransactionDialog, ImportDialog, TransactionsView, type TxFilter } from "./accounting/Transactions";
 import { TABS, type Tab } from "./accounting-helpers";
@@ -72,6 +73,7 @@ export default function AccountingPage() {
           {tab === "overview" && <OverviewView acc={acc} dialogs={dialogs} />}
           {tab === "invoices" && <InvoicesView acc={acc} dialogs={dialogs} />}
           {tab === "transactions" && <TransactionsView acc={acc} dialogs={dialogs} initial={txFilter} consumeFilter={() => setTxFilter(null)} />}
+          {tab === "square" && <SquareView />}
           {tab === "reports" && <ReportsView acc={acc} dialogs={dialogs} />}
           {tab === "settings" && <SettingsView acc={acc} />}
         </div>

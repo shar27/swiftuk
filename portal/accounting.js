@@ -409,11 +409,11 @@ export function report(from, to, fail) {
   const txs = db.prepare("SELECT category, amount_pence, vat_pence, invoice_id FROM transactions WHERE date >= ? AND date <= ?").all(from, to);
   const exp = {}, extra = { cashSales: 0, otherIncome: 0, inputVat: 0, in: 0, out: 0, uncategorised: 0, uncategorisedCount: 0, cashSalesVat: 0 };
   for (const t of txs) {
-    if (t.amount_pence > 0) extra.in += t.amount_pence; else extra.out += -t.amount_pence;
+    if (t.category !== "transfer") { if (t.amount_pence > 0) extra.in += t.amount_pence; else extra.out += -t.amount_pence; }   // moving your own money isn’t cash in or out
     const c = CAT[t.category], net = Math.abs(t.amount_pence) - t.vat_pence;
     if (!t.category && !t.invoice_id) { extra.uncategorisedCount++; extra.uncategorised += t.amount_pence; continue; }
     if (t.invoice_id || !c) continue;                                                // invoice payments are counted via the invoice itself
-    if (t.category === "sales") { extra.cashSales += net; extra.cashSalesVat += t.vat_pence; }
+    if (t.category === "sales") { const sign = t.amount_pence < 0 ? -1 : 1; extra.cashSales += sign * net; extra.cashSalesVat += sign * t.vat_pence; }   // a refund takes it off
     else if (t.category === "other_income") extra.otherIncome += net;
     else if (c.kind === "expense" && t.amount_pence < 0) { exp[t.category] = (exp[t.category] || 0) + net; extra.inputVat += t.vat_pence; }
   }

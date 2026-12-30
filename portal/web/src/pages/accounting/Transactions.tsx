@@ -73,7 +73,7 @@ export function TransactionsView({ acc, dialogs, initial, consumeFilter }: { acc
                 return (
                   <tr key={t.id} className={!t.category && !t.invoice_id ? "attn" : ""}>
                     <td>{fmtDate(t.date)}</td>
-                    <td className="desc">{t.description || <i>(no description)</i>}{t.source === "revolut" && <span className="chip src" title="Synced from your Revolut account">Revolut</span>}</td>
+                    <td className="desc">{t.description || <i>(no description)</i>}{t.source === "revolut" && <span className="chip src" title="Synced from your Revolut account">Revolut</span>}{t.source === "square" && <span className="chip src" title="From your Square account">Square</span>}</td>
                     <td className={"n " + (t.amount_pence > 0 ? "in" : "out")}>{(t.amount_pence > 0 ? "+" : "") + money(t.amount_pence)}</td>
                     <td>{matched ? <span>Sales</span> : <CategorySelect categories={acc.categories} value={t.category || ""} onChange={(v) => update(t, { category: v })} />}</td>
                     {vat && (

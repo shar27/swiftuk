@@ -35,6 +35,16 @@ function LogoMark({ className }: { className?: string }) {
 }
 export { LogoMark };
 
+// Installing as a phone app. Android and desktop Chrome offer a real install button; iPhones only have the Share menu.
+let installPrompt: { prompt: () => void; userChoice: Promise<unknown> } | null = null;
+navigator.serviceWorker?.register(BASE + "/sw.js").catch(() => {});
+window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); installPrompt = e as unknown as typeof installPrompt; });
+async function addToPhone() {
+  if (installPrompt) { installPrompt.prompt(); await installPrompt.userChoice; installPrompt = null; return; }
+  alert(/iPhone|iPad|iPod/.test(navigator.userAgent) ? "On your iPhone: open this page in Safari, tap the Share button, then “Add to Home Screen”."
+    : "Open your browser's menu (⋮), then choose “Add to Home screen” or “Install app”.");
+}
+
 /** Signed-in area: asks the server who you are, and sends you to /login if nobody. */
 export function RequireAuth({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<string | null>(null);
@@ -54,6 +64,7 @@ export function Shell({ title, sub, actions, tabs, banner, children }: { title: 
   const { user } = useContext(AuthContext);
   const { pathname } = useLocation();
   const navigate = useNavigate();
+  const [menu, setMenu] = useState(false);
   const { guard } = useToast();
   const logout = guard(async () => {
     await api("POST", "/api/logout");
@@ -63,14 +74,15 @@ export function Shell({ title, sub, actions, tabs, banner, children }: { title: 
     <>
       <a className="skip" href="#main">Skip to content</a>
       <div className="app">
-        <aside className="side">
+        <aside className={menu ? "side open" : "side"}>
           <Link className="logo" to="/" aria-label="Job board">
             <LogoMark className="mark" />
             <span><b>Property Inspections</b><small>UK · admin</small></span>
           </Link>
+          <button type="button" className="burger" aria-label="Menu" aria-expanded={menu} onClick={() => setMenu(!menu)}>☰</button>
           <nav aria-label="Main" className="sidenav">
             {NAV.map(([icon, label, to]) => (
-              <Link key={to} to={to} aria-current={pathname === to ? "page" : undefined}>
+              <Link key={to} to={to} onClick={() => setMenu(false)} aria-current={pathname === to ? "page" : undefined}>
                 <Icon name={icon} /><span>{label}</span>
               </Link>
             ))}
@@ -78,6 +90,7 @@ export function Shell({ title, sub, actions, tabs, banner, children }: { title: 
           <div className="side-foot">
             {BASE && <a href="/" className="navlink"><Icon name="web" /><span>Website</span></a>}
             {user && <div className="who"><i aria-hidden="true">{user.slice(0, 1).toUpperCase()}</i><span>{user}</span></div>}
+            <button className="navlink phone-only" type="button" onClick={addToPhone}><Icon name="plus" /><span>Add to your phone</span></button>
             <button className="navlink" type="button" onClick={logout}><Icon name="out" /><span>Sign out</span></button>
           </div>
         </aside>
