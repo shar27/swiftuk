@@ -1,6 +1,7 @@
 // Contractors' profiles, and their invoices to us. A contractor fills in their business and bank details once. We set the pay
 // on a job, they accept it, and when they press Job done their invoice to us is made automatically as a PDF.
 // The PDF is stored as made, so editing the profile later never changes an invoice already sent.
+import * as portals from "./portals.js";
 import PDFDocument from "pdfkit";
 import { db, getJob } from "./db.js";
 import * as acc from "./accounting.js";
@@ -164,7 +165,14 @@ export function viewOf(id, a, css) {
 }
 export const allInvoices = () => db.prepare(`SELECT ${COLS} FROM contractor_invoices ORDER BY (paid_at != ''), id DESC`).all().map((r) => ({ ...r }));
 const mark = (id, paid, by) => db.prepare("UPDATE contractor_invoices SET paid_at = CASE WHEN ? THEN datetime('now') ELSE '' END, paid_by = ? WHERE id = ?").run(paid ? 1 : 0, paid ? by : "", id).changes > 0;
-export const setPaid = (id, paid) => mark(id, paid, "office");
+/** The office marks it paid (or unpaid). Returns false if there's no such invoice; emails the contractor the first time it's paid. */
+export function setPaid(id, paid) {
+  const r = db.prepare("SELECT account_id, number, total_pence, paid_at, job_id FROM contractor_invoices WHERE id = ?").get(id);
+  if (!r) return false;
+  mark(id, paid, "office");
+  if (paid && !r.paid_at) portals.emailPaid(r);
+  return true;
+}
 /** A contractor says they've been paid (or takes that back). They can't undo a payment the office recorded. */
 export function contractorPaid(a, id, paid, fail) {
   const r = db.prepare("SELECT account_id, paid_at, paid_by FROM contractor_invoices WHERE id = ?").get(id);

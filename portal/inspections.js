@@ -157,3 +157,30 @@ export function seedTemplates(dir = TEMPLATE_DIR) {
   return n;
 }
 seedTemplates();
+
+/* ---------- from a contractor's job ---------- */
+/** The headings of the last report for this address: [{ n, title, notes }]. */
+export function previousRooms(address) {
+  const prev = latestFor(address);
+  if (!prev) return [];
+  return readReportDocx(dataOf(prev.id)).slots.map((s, i) => { const [title = "", ...rest] = String(s.text).split("\n"); return { n: i + 1, title, notes: rest.join(" ") }; });
+}
+
+/** Build the report for a job from its photos and headings, filed against that job. */
+export function generateForJob(job, photos, fail) {
+  const addr = String(job.address || "").trim(); if (!addr) fail("The job has no address");
+  const same = latestFor(addr), prev = same || latestAny(); if (!prev) fail("I don’t have a report layout stored yet. Upload one of your Word reports first.");
+  const n = same ? same.iteration + 1 : 1, dateIso = (job.photos_done_at || new Date().toISOString()).slice(0, 10), dateText = toDdMmYy(dateIso);
+  // A new property borrows another report's layout, so every client box is filled: nobody else's details can carry over.
+  const client = same ? undefined : { name: job.customer_name || "-", email: job.customer_email || "-", phone: job.customer_phone || "-" };
+  const shown = same ? same.address : addr;
+  let out;
+  try {
+    out = buildReport(dataOf(prev.id), photos, { dateText, iteration: n, client, fit: true, ...(same ? {} : { address: addr }) });
+    out = editReport(out, { address: shown, dateText, iteration: n, captions: photos.map((p) => p.caption) });
+  } catch (e) { fail(e.message); }
+  const filename = fileNameFor(shown, dateText, n);
+  const id = Number(db.prepare("INSERT INTO inspection_reports (address_key, address, iteration, date_text, filename, source, photo_count, data, job_id) VALUES (?,?,?,?,?,?,?,?,?)")
+    .run(key(shown), shown, n, dateText, filename, "generated", photos.length, out, job.id).lastInsertRowid);
+  return { id, filename, address: shown, iteration: n, newProperty: !same };
+}

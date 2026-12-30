@@ -271,7 +271,7 @@ function profileView(d) {
     d.profile = r.profile; d.invoices = r.invoices;
     saved.textContent = "Saved.";
   }));
-  return [h("h1", {}, "Your profile"), form];
+  return [h("h1", {}, "Your profile"), form, documentsBox(d)];
 }
 function invoiceBox(j, d, openTab) {
   const made = d.invoices.find((i) => i.job_id === j.id);
@@ -332,7 +332,11 @@ function workCard(j, d, openTab) {
   const card = h("div", { class: "box" });
   const redraw = (nj) => card.replaceWith(workCard(Object.assign(j, nj), d, openTab)); // keep the job in d current, for the other tabs
   const where = [h("div", { class: "row" }, h("h2", {}, j.address || j.title), j.sent ? h("span", { class: "chip done" }, "Sent") : j.due_date ? h("span", { class: "chip" }, day(j.due_date)) : null),
-    h("p", {}, h("strong", {}, j.title), j.pay_pence > 0 ? ` · you're paid ${gbp(j.pay_pence)}${d.profile.vat_number ? " plus VAT" : ""}` : ""), j.description ? h("p", { class: "muted" }, j.description) : null].filter(Boolean);
+    h("p", {}, h("strong", {}, j.title), j.pay_pence > 0 ? ` · you're paid ${gbp(j.pay_pence)}${d.profile.vat_number ? " plus VAT" : ""}` : ""), j.description ? h("p", { class: "muted" }, j.description) : null,
+    !j.sent && j.status !== "done" && j.access ? h("p", { class: "access" }, h("strong", {}, "Getting in: "), j.access) : null,
+    !j.sent && j.status !== "done" ? h("p", { class: "quick" },
+      d.office_phone ? h("a", { class: "btn alt", href: `tel:${d.office_phone.replace(/[^+\d]/g, "")}` }, "Call the office") : null,
+      j.address ? h("a", { class: "btn alt", href: `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(j.address)}`, target: "_blank", rel: "noopener" }, "Directions") : null) : null].filter(Boolean);
   const extras = jobExtras(j, redraw);
   if (j.sent || j.status === "done") {
     card.append(...where, h("p", { class: "ok" }, `${j.photos.length} photo${j.photos.length === 1 ? "" : "s"} sent${j.sent_at ? ` on ${day(j.sent_at)}` : ""}. Thank you.`), ...[invoiceBox(j, d, openTab)].filter(Boolean), ...extras);
@@ -344,16 +348,65 @@ function workCard(j, d, openTab) {
     card.append(...where, accept, ...extras);
     return card;
   }
-  const list = h("ul", { class: "plain" });
+  const list = h("ul", { class: "plain rooms" });
   const count = h("p", { class: "muted" });
+  const missing = h("p", { class: "muted" });
   const done = h("button", { class: "btn", type: "button" }, "Job done");
+  const tick = h("input", { id: `ok${j.id}`, type: "checkbox", onchange: () => ready() });
+  const check = h("label", { class: "check", for: tick.id }, tick, " I've checked every room is detailed correctly");
+  const fillMsg = h("p", { class: "muted", role: "status" });
+  const fill = h("button", { class: "btn alt", type: "button", onclick: () => fillIn() }, "Fill in the rooms for me");
+  const filled = () => j.photos.some((p) => p.source);
+  const ready = () => { check.hidden = !filled(); done.disabled = !j.photos.length || (filled() && !tick.checked); };
+  let filling = false;
+  // A few photos at a time, so headings appear as they're written.
+  async function fillIn() {
+    if (filling || !d.ai) return;
+    filling = true; fill.disabled = true; fillMsg.className = "muted";
+    try {
+      let left = j.photos.filter((p) => !p.source).length;
+      while (left > 0) {
+        fillMsg.textContent = `Filling in the rooms… ${left} to go. You can wait or come back.`;
+        const r = await call("POST", `/jobs/${j.id}/describe`);
+        Object.assign(j, r.job); left = r.left; tick.checked = false; show();
+      }
+      fillMsg.textContent = j.photos.length ? "Please check every room is detailed correctly. Press Edit to change one." : "";
+    } catch (x) { fillMsg.className = "err"; fillMsg.textContent = x.message; }
+    finally { filling = false; fill.disabled = false; show(); }
+  }
+  function roomRow(p) {
+    const li = h("li", { class: "room" });
+    const img = h("img", { src: `${API}/files/${p.id}`, alt: p.title || "Photo", loading: "lazy", width: "96", height: "72" });
+    const view = () => li.replaceChildren(img, h("div", {},
+      h("strong", {}, p.title || "Not named yet"), p.unsure ? h("span", { class: "chip due" }, "Please check") : null,
+      p.notes ? h("p", {}, p.notes) : null,
+      h("button", { type: "button", class: "linkish plainlink", onclick: edit }, "Edit"), " ",
+      h("button", { type: "button", class: "linkish", "aria-label": `Remove photo ${p.title || p.filename}`, onclick: async () => {
+        if (!confirm("Remove this photo?")) return;
+        try { Object.assign(j, (await call("DELETE", `/jobs/${j.id}/photos/${p.id}`)).job); show(); } catch (x) { alert(x.message); } } }, "Remove")));
+    function edit() {
+      const title = h("input", { id: `t${p.id}`, maxlength: "80", required: true, value: p.title, list: `rooms${j.id}` });
+      const notes = h("textarea", { id: `n${p.id}`, maxlength: "600" }); notes.value = p.notes;
+      const save = h("button", { class: "btn", type: "submit" }, "Save");
+      const form = h("form", {}, h("label", { for: title.id }, "Room or item"), title, h("label", { for: notes.id }, "Description"), notes, save, " ",
+        h("button", { class: "btn alt", type: "button", onclick: view }, "Cancel"));
+      form.addEventListener("submit", busy(save, async () => {
+        Object.assign(j, (await call("PUT", `/jobs/${j.id}/photos/${p.id}`, { title: title.value, notes: notes.value })).job); show();
+      }));
+      li.replaceChildren(img, form); title.focus();
+    }
+    view();
+    return li;
+  }
   const show = () => {
-    list.replaceChildren(...j.photos.map((p) => h("li", { class: "row" }, h("span", {}, p.filename, " ", h("span", { class: "muted" }, kb(p.size))),
-      h("button", { class: "linkish", type: "button", "aria-label": `Remove ${p.filename}`, onclick: async () => {
-        if (!confirm(`Remove ${p.filename}?`)) return;
-        try { Object.assign(j, (await call("DELETE", `/jobs/${j.id}/photos/${p.id}`)).job); show(); } catch (x) { alert(x.message); } } }, "Remove"))));
+    list.replaceChildren(...j.photos.map(roomRow));
     count.textContent = j.photos.length ? `${j.photos.length} photo${j.photos.length === 1 ? "" : "s"} added.` : "No photos added yet.";
-    done.disabled = !j.photos.length;
+    const have = new Set(j.photos.map((p) => p.title.toUpperCase()));
+    const want = [...(j.expected || [])];
+    for (const t of j.photos.map((p) => p.title.toUpperCase())) { const i = want.findIndex((w) => w.toUpperCase() === t); if (i >= 0) want.splice(i, 1); }
+    missing.textContent = !want.length ? "" : have.size && !(have.size === 1 && have.has("")) ? `From last time, not photographed yet: ${want.join(", ")}.` : `Last time we photographed: ${want.join(", ")}.`;
+    fill.hidden = !d.ai || !j.photos.some((p) => !p.source);
+    ready();
   };
   const pick = h("input", { id: `p${j.id}`, type: "file", accept: "image/*", multiple: true, class: "visually-hidden" });
   const add = h("label", { for: pick.id, class: "btn alt" }, "Add photos");
@@ -365,23 +418,62 @@ function workCard(j, d, openTab) {
       status.textContent = `Uploading ${i + 1} of ${files.length}…`;
       try {
         if (f.size > 25e6) throw new Error("over 25 MB");
-        const r = await fetch(`${API}/jobs/${j.id}/photos?filename=${encodeURIComponent(f.name)}`, { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: f });
+        const r = await fetch(`${API}/jobs/${j.id}/photos?filename=${encodeURIComponent(f.name)}`, { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: await asPhoto(f) });
         const body = await r.json().catch(() => ({}));
         if (!r.ok) throw new Error(body.error || `error ${r.status}`);
-        j.photos.push({ ...body, created_at: "" }); show();
+        j.photos.push({ ...body, title: "", notes: "", source: "", created_at: "" }); show();
       } catch (x) { failed.push(`${f.name} (${x.message})`); }
     }
     status.textContent = failed.length ? `Couldn't upload: ${failed.join(", ")}. Try those again.` : files.length ? "All uploaded. Add more, or press Job done when you've finished." : "";
+    if (files.length > failed.length) await fillIn();
   });
   done.addEventListener("click", busy(done, async () => {
     if (!confirm(`Send ${j.photos.length} photo${j.photos.length === 1 ? "" : "s"} for ${j.address}? You can't add more after this.`)) return;
-    await call("POST", `/jobs/${j.id}/done`);
+    await call("POST", `/jobs/${j.id}/done`, { checked: tick.checked });
     await render(); // picks up the invoice just made
   }));
   show();
-  card.append(...where, h("p", {}, "Add the photos from your visit (you can pick lots at once), then press Job done. We write the report."),
-    pick, add, status, count, list, done, ...extras);
+  card.append(...where, h("p", {}, d.ai ? "Add the photos from your visit (you can pick lots at once). We fill in each room for you to check, then press Job done."
+      : "Add the photos from your visit (you can pick lots at once), name each room, then press Job done."),
+    h("datalist", { id: `rooms${j.id}` }, [...new Set(j.expected || [])].map((t) => h("option", { value: t }))),
+    pick, add, " ", fill, status, fillMsg, count, list, missing, check, done, ...extras);
   return card;
+}
+
+// Shrunk on the phone before sending: quicker on a weak signal, and always a JPEG the report can use.
+async function asPhoto(file) {
+  try {
+    const img = await createImageBitmap(file, { imageOrientation: "from-image" });
+    const k = Math.min(1, 1600 / Math.max(img.width, img.height));
+    const c = h("canvas", { width: Math.round(img.width * k), height: Math.round(img.height * k) });
+    c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+    return await new Promise((done, no) => c.toBlob((b) => (b ? done(b) : no()), "image/jpeg", 0.85));
+  } catch { return file; }
+}
+
+// Optional paperwork: insurance, certificates.
+function documentsBox(d) {
+  const list = h("ul", { class: "plain" });
+  const label = h("input", { id: "doc-label", maxlength: "80", required: true, placeholder: "e.g. Public liability insurance" });
+  const expires = h("input", { id: "doc-expires", type: "date" });
+  const file = h("input", { id: "doc-file", type: "file", accept: "application/pdf,image/jpeg,image/png", required: true });
+  const up = h("button", { class: "btn alt", type: "submit" }, "Upload");
+  const today = new Date().toLocaleDateString("en-CA");
+  const show = () => list.replaceChildren(...(d.documents || []).map((x) => h("li", { class: "row" },
+    h("span", {}, h("a", { href: `${API}/documents/${x.id}` }, x.label), x.expires ? h("span", { class: x.expires < today ? "err" : "muted" }, ` · ${x.expires < today ? "expired" : "expires"} ${day(x.expires)}`) : null),
+    h("button", { type: "button", class: "linkish", onclick: async () => { if (!confirm(`Remove ${x.label}?`)) return; try { d.documents = (await call("DELETE", `/documents/${x.id}`)).documents; show(); } catch (e) { alert(e.message); } } }, "Remove"))));
+  const form = h("form", { class: "box" }, h("h2", {}, "Your documents (optional)"), list,
+    h("div", { class: "grid" }, h("div", {}, h("label", { for: label.id }, "What is it?"), label), h("div", {}, h("label", { for: expires.id }, "Expires"), expires), h("div", {}, h("label", { for: file.id }, "File (PDF or photo)"), file)), up);
+  form.addEventListener("submit", busy(up, async () => {
+    const f = file.files[0];
+    if (f.size > 10e6) throw new Error("That file is over 10 MB");
+    const r = await fetch(`${API}/documents?label=${encodeURIComponent(label.value)}&expires=${expires.value}`, { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: f });
+    const body = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(body.error || `error ${r.status}`);
+    d.documents = body.documents; form.reset(); show();
+  }));
+  show();
+  return form;
 }
 
 async function render() {

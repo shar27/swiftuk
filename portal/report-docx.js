@@ -172,10 +172,27 @@ function reshape(choice, w, h) {
  * @param photos      [{ jpeg: Buffer }] in order
  * @param opts        { dateText, iteration }
  */
-export function buildReport(templateBuf, photos, { dateText, iteration, address, client }) {
+/** Add or remove photo spots so there are exactly `n`. Extra ones repeat the last full row of the layout. */
+function fitSlots(doc, n, dropped) {
+  const have = photoDrawings(doc).length;
+  if (n < have) { let k = 0; return doc.replace(DRAWING, (d) => (!d.includes("<pic:pic") || k++ < n ? d : (dropped(d), ""))); }
+  const paras = topLevelParagraphs(doc).map(([a, b]) => ({ a, b, count: photoDrawings(doc.slice(a, b)).length })).filter((p) => p.count);
+  const most = Math.max(...paras.map((p) => p.count)), proto = paras.filter((p) => p.count === most).at(-1);
+  const clean = doc.slice(proto.a, proto.b).replace(/<w:br w:type="page"\/>|<w:lastRenderedPageBreak\/>|<w:sectPr[\s\S]*?<\/w:sectPr>| wp14:(?:anchorId|editId)="[^"]*"/g, "");
+  let extra = "", left = n - have, id = 5000;
+  while (left > 0) {
+    let k = 0;
+    extra += clean.replace(DRAWING, (d) => (!d.includes("<pic:pic") || k++ < left ? d.replace(/<wp:docPr id="\d+"/, () => `<wp:docPr id="${id++}"`) : ""));
+    left -= most;
+  }
+  const at = paras.at(-1).b;
+  return doc.slice(0, at) + extra + doc.slice(at);
+}
+
+export function buildReport(templateBuf, photos, { dateText, iteration, address, client, fit }) {
   let { zip, doc, rels } = loadParts(templateBuf);
   const slotCount = photoDrawings(doc).length;
-  if (slotCount !== photos.length) throw new Error(`The previous report has ${slotCount} photo spots but this PDF has ${photos.length} photos. They need to match, so check the PDF is for the same visit list.`);
+  if (slotCount !== photos.length && !(fit && photos.length && slotCount)) throw new Error(`The previous report has ${slotCount} photo spots but this PDF has ${photos.length} photos. They need to match, so check the PDF is for the same visit list.`);
   if (!/^\d+$/.test(String(iteration)) || Number(iteration) < 1) throw new Error("Iteration must be a whole number.");
   if (!String(dateText || "").trim()) throw new Error("Enter the date for the report.");
 
@@ -188,6 +205,7 @@ export function buildReport(templateBuf, photos, { dateText, iteration, address,
     for (const m of inner.matchAll(/<v:imagedata[^>]*r:id="(rId\d+)"/g)) { const t = relTarget(m[1]); if (t) drop.add(t); rels = rels.replace(relRe(m[1]), ""); }
     return choiceOf(inner);
   });
+  if (slotCount !== photos.length) doc = fitSlots(doc, photos.length, (d) => { const id = /r:embed="(rId\w+)"/.exec(d)?.[1], t = id && relTarget(id); if (t) { drop.add(t); rels = rels.replace(relRe(id), ""); } });
   // 2. Put each new photo into its slot and reshape the frame to the photo's orientation.
   let k = 0;
   doc = doc.replace(DRAWING, (drawing) => {

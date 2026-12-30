@@ -8,6 +8,7 @@ import { send, notify } from "./email.js";
 import * as acc from "./accounting.js";
 import { SECRET } from "./auth.js";
 import { writeZip } from "./zip.js";
+import * as rooms from "./rooms.js";
 
 // The trading name people see in the portals. Invoices use the registered company name from Settings.
 export const PORTAL_NAME = "Property Inspections UK";
@@ -16,6 +17,7 @@ const cols = (t) => db.prepare(`PRAGMA table_info(${t})`).all().map((c) => c.nam
 if (!cols("jobs").includes("contractor_id")) db.exec("ALTER TABLE jobs ADD COLUMN contractor_id INTEGER");
 if (!cols("jobs").includes("price_pence")) db.exec("ALTER TABLE jobs ADD COLUMN price_pence INTEGER NOT NULL DEFAULT 0");
 if (!cols("jobs").includes("pay_pence")) db.exec("ALTER TABLE jobs ADD COLUMN pay_pence INTEGER NOT NULL DEFAULT 0"); // what we pay the contractor
+if (!cols("jobs").includes("access")) db.exec("ALTER TABLE jobs ADD COLUMN access TEXT NOT NULL DEFAULT ''"); // key safes, parking: contractor only
 if (!cols("jobs").includes("accepted_at")) db.exec("ALTER TABLE jobs ADD COLUMN accepted_at TEXT NOT NULL DEFAULT ''");
 db.exec(`
 CREATE TABLE IF NOT EXISTS portal_accounts (
@@ -224,7 +226,8 @@ function customerJob(j) {
 // Contractors see where and when, what we pay them, and their own photos. No customer details, no customer price.
 function contractorJob(j) {
   return { id: j.id, title: j.title, address: j.address, description: j.description, status: j.status, due_date: j.due_date,
-    pay_pence: j.pay_pence, accepted: !!j.accepted_at, notes: notesOf(j), photos: filesOf(j.id, "photo"), sent: !!j.photos_done_at, sent_at: j.photos_done_at };
+    pay_pence: j.pay_pence, accepted: !!j.accepted_at, notes: notesOf(j), photos: rooms.photosOf(j.id), expected: j.photos_done_at || j.status === "done" ? [] : rooms.expectedFor(j.address).map((r) => r.title),
+    access: j.pay_pence > 0 && !j.accepted_at ? "" : j.access, sent: !!j.photos_done_at, sent_at: j.photos_done_at };
 }
 const jobInvoice = (jobId) => db.prepare("SELECT id FROM invoices WHERE job_id = ? AND status != 'void' ORDER BY id DESC").get(jobId);
 
@@ -236,6 +239,7 @@ export function customerHome(a) {
   return { me: { email: a.email, name: a.name }, jobs, invoices, bookings, owed_pence: invoices.filter((i) => i.state !== "void").reduce((n, i) => n + Math.max(0, i.balance_pence), 0) };
 }
 export const contractorHome = (a) => !a.approved ? { me: { email: a.email, name: a.name }, pending: true, jobs: [] } : ({ me: { email: a.email, name: a.name },
+  office_phone: acc.getSettings().business_phone, ai: rooms.available(),
   calendar: !!db.prepare("SELECT cal_hash FROM portal_accounts WHERE id = ?").get(a.id)?.cal_hash,
   jobs: db.prepare("SELECT * FROM jobs WHERE contractor_id = ? ORDER BY (photos_done_at != '' OR status = 'done'), due_date = '', due_date, id").all(a.id).map(contractorJob) });
 
@@ -309,6 +313,11 @@ const mail = (a, kind, jobId, subject, lines) => send({ jobId, kind, to: a.email
   text: `Hello ${a.name || ""},\n\n${lines.join("\n")}\n\nOpen your dashboard: ${portalUrl("contractor")}\n\nThank you,\n${PORTAL_NAME}`,
   html: `<div style="font-family:system-ui,Arial,sans-serif;max-width:560px;margin:auto;color:#0F172A"><p>Hello ${esc(a.name)},</p>${lines.map((l) => `<p>${esc(l)}</p>`).join("")}
 <p><a href="${esc(portalUrl("contractor"))}" style="background:#FF6A1A;color:#0B1B3A;font-weight:bold;padding:10px 16px;border-radius:6px;text-decoration:none;display:inline-block">Open your dashboard</a></p><p>Thank you,<br>${PORTAL_NAME}</p></div>` });
+/** Tell a contractor their invoice has been paid. */
+export function emailPaid(inv) {
+  const a = account(inv.account_id);
+  if (a) return mail(a, "contractor_paid", inv.job_id ?? undefined, `Paid: invoice ${inv.number}`, [`We've paid your invoice ${inv.number} for ${acc.gbp(inv.total_pence)}.`, "It can take a little while to show in your bank."]);
+}
 /** Tell a contractor they've been given a job. No customer details. */
 export function emailAssigned(jobId) {
   const j = db.prepare("SELECT * FROM jobs WHERE id = ?").get(jobId);
@@ -334,10 +343,11 @@ export function deletePhoto(a, jobId, fileId, fail) {
   return contractorJob(j);
 }
 /** The contractor has finished: lock the photos, move the job on and tell the office to write the report. */
-export function finishPhotos(a, jobId, fail) {
+export function finishPhotos(a, jobId, fail, b = {}) {
   const j = assigned(a, jobId, fail); open(j, fail); needsAccept(j, fail);
   const n = db.prepare("SELECT COUNT(*) n FROM job_files WHERE job_id = ? AND kind = 'photo'").get(j.id).n;
   if (!n) fail("Add the photos first");
+  if (rooms.photosOf(j.id).some((p) => p.source) && !b.checked) fail("Please check every room is detailed correctly, then tick the box");
   db.prepare("UPDATE jobs SET photos_done_at = datetime('now'), updated_at = datetime('now') WHERE id = ?").run(j.id);
   if (j.status !== "in_progress") moveJob(j.id, "in_progress");
   db.prepare("INSERT INTO job_updates (job_id, author, text) VALUES (?,?,?)").run(j.id, authorOf(a), "Visit done. We're writing up the report.");
@@ -345,8 +355,23 @@ export function finishPhotos(a, jobId, fail) {
   return contractorJob(db.prepare("SELECT * FROM jobs WHERE id = ?").get(j.id));
 }
 
+/* ---------- contractor: room by room ---------- */
+export function savePhotoNote(a, jobId, fileId, b, fail) {
+  const j = assigned(a, jobId, fail); open(j, fail);
+  if (!db.prepare("SELECT 1 FROM job_files WHERE id = ? AND job_id = ? AND kind = 'photo'").get(fileId, j.id)) fail("Photo not found", 404);
+  rooms.saveNote(fileId, b, fail);
+  return contractorJob(j);
+}
+export async function describePhotos(a, jobId, fail) {
+  const j = assigned(a, jobId, fail); open(j, fail); needsAccept(j, fail);
+  if (!rooms.available()) fail("Filling in automatically isn't switched on. Type the rooms in instead.");
+  let left;
+  try { ({ left } = await rooms.describeNext(j)); } catch (e) { fail(e.message, 502); }
+  return { job: fresh(j.id), left };
+}
+
 /* ---------- admin ---------- */
-export const adminJobExtras = (jobId) => ({ files: filesOf(jobId), updates: updatesOf(jobId), ...(db.prepare("SELECT photos_done_at, accepted_at FROM jobs WHERE id = ?").get(jobId) || { photos_done_at: "", accepted_at: "" }) });
+export const adminJobExtras = (jobId) => ({ files: filesOf(jobId), rooms: rooms.photosOf(jobId), updates: updatesOf(jobId), ...(db.prepare("SELECT photos_done_at, accepted_at FROM jobs WHERE id = ?").get(jobId) || { photos_done_at: "", accepted_at: "" }) });
 /** Every photo of a job as one zip, numbered in the order they were taken (uploaded). */
 export function photosZip(jobId) {
   const rows = db.prepare("SELECT filename, data FROM job_files WHERE job_id = ? AND kind = 'photo' ORDER BY id").all(jobId);

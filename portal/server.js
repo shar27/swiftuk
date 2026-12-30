@@ -20,6 +20,8 @@ import * as square from "./square.js";
 import * as portals from "./portals.js";
 import * as cal from "./calendar.js";
 import * as ci from "./contractor-invoices.js";
+import * as rooms from "./rooms.js";
+import * as documents from "./documents.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const COOKIE = "jb_session";
@@ -90,6 +92,7 @@ const jobFields = (b, partial = false) => {
     if (b.contractor_id == null || b.contractor_id === "") out.contractor_id = null;
     else { const c = portals.account(Number(b.contractor_id)); if (!c || c.role !== "contractor" || !c.approved) throw new HttpError(400, "Choose an approved contractor from the list"); out.contractor_id = c.id; }
   }
+  if (has("access")) out.access = str(b.access, 600);
   if (has("price_pence")) { const p = Number(b.price_pence || 0); if (!Number.isInteger(p) || p < 0 || p > 100_000_000) throw new HttpError(400, "Price must be a whole number of pence"); out.price_pence = p; }
   if (has("pay_pence")) { const p = Number(b.pay_pence || 0); if (!Number.isInteger(p) || p < 0 || p > 100_000_000) throw new HttpError(400, "Contractor pay must be a whole number of pence"); out.pay_pence = p; }
   if (has("priority")) { const p = str(b.priority || "normal", 10); if (!PRIORITIES.includes(p)) throw new HttpError(400, "Bad priority"); out.priority = p; }
@@ -176,7 +179,7 @@ route("POST", "/api/jobs", (req, res, _m, b) => {
   const r = db.prepare(`INSERT INTO jobs (title, customer_name, customer_phone, customer_email, address, description, due_date, priority)
     VALUES (?,?,?,?,?,?,?,?)`).run(f.title, f.customer_name, f.customer_phone, f.customer_email, f.address, f.description, f.due_date, f.priority || "normal");
   const id = Number(r.lastInsertRowid);
-  db.prepare("UPDATE jobs SET contractor_id = ?, price_pence = ?, pay_pence = ? WHERE id = ?").run(f.contractor_id ?? null, f.price_pence || 0, f.pay_pence || 0, id);
+  db.prepare("UPDATE jobs SET contractor_id = ?, price_pence = ?, pay_pence = ?, access = ? WHERE id = ?").run(f.contractor_id ?? null, f.price_pence || 0, f.pay_pence || 0, f.access || "", id);
   moveJob(id, "new", 0);
   const job = getJob(id);
   notify("job_created", job);
@@ -475,7 +478,7 @@ route("POST", `/api/p/${R}/verify`, (req, res, m, b) => {
 route("POST", `/api/p/${R}/logout`, (req, res, m) => { portals.logout(ptoken(req, m[1])); json(res, 200, { ok: true }, { "Set-Cookie": pcookie(m[1], "", 0) }); }, { open: true });
 route("GET", `/api/p/${R}/home`, (req, res, m) => {
   const a = pme(req, m[1]);
-  if (m[1] === "contractor") return json(res, 200, { ...portals.contractorHome(a), ...(a.approved ? { profile: ci.profile(a), invoices: ci.invoicesOf(a) } : {}) });
+  if (m[1] === "contractor") return json(res, 200, { ...portals.contractorHome(a), ...(a.approved ? { profile: ci.profile(a), invoices: ci.invoicesOf(a), documents: documents.listFor(a.id) } : {}) });
   json(res, 200, { ...portals.customerHome(a), booking: bookings.enabled() ? { pricePence: bookings.PRICE_PENCE, noticeDays: bookings.NOTICE_DAYS, frequencies: bookings.FREQUENCIES, keyMethods: bookings.KEY_METHODS, square: square.publicConfig() } : null });
 }, { open: true });
 route("GET", `/api/p/${R}/files/(\\d+)`, (req, res, m) => sendFile(res, portals.fileFor(pme(req, m[1]), Number(m[2]))), { open: true });
@@ -492,11 +495,28 @@ route("DELETE", "/api/p/contractor/jobs/(\\d+)/photos/(\\d+)", (req, res, m) => 
 route("POST", "/api/p/contractor/jobs/(\\d+)/note", (req, res, m, b) => json(res, 200, { job: portals.addNote(pme(req, "contractor"), idOf(m), b, fail) }), { open: true, limit: 8_000 });
 route("POST", "/api/p/contractor/jobs/(\\d+)/schedule", (req, res, m, b) => json(res, 200, { job: portals.reschedule(pme(req, "contractor"), idOf(m), b, fail) }), { open: true, limit: 4_000 });
 route("POST", "/api/p/contractor/jobs/(\\d+)/accept", (req, res, m) => json(res, 200, { job: portals.acceptJob(pme(req, "contractor"), idOf(m), fail) }), { open: true });
-route("POST", "/api/p/contractor/jobs/(\\d+)/done", async (req, res, m) => {
-  const job = portals.finishPhotos(pme(req, "contractor"), idOf(m), fail);
+route("POST", "/api/p/contractor/jobs/(\\d+)/done", async (req, res, m, b) => {
+  const job = portals.finishPhotos(pme(req, "contractor"), idOf(m), fail, b);
   await ci.autoInvoice(job.id);
   json(res, 200, { job });
 }, { open: true });
+
+route("PUT", "/api/p/contractor/jobs/(\\d+)/photos/(\\d+)", (req, res, m, b) => json(res, 200, { job: portals.savePhotoNote(pme(req, "contractor"), idOf(m), Number(m[2]), b || {}, fail) }), { open: true, limit: 4_000 });
+route("POST", "/api/p/contractor/jobs/(\\d+)/describe", async (req, res, m) => json(res, 200, await portals.describePhotos(pme(req, "contractor"), idOf(m), fail)), { open: true });
+route("POST", "/api/jobs/(\\d+)/room-report", (req, res, m) => json(res, 201, { report: rooms.makeReport(need(idOf(m)), fail) }));
+
+// Contractors' own documents.
+const sendDoc = (res, f) => {
+  if (!f) fail("Document not found", 404);
+  res.writeHead(200, { "Content-Type": portals.fileType(f.filename), "Content-Disposition": `attachment; filename="${f.filename}"`, "Content-Length": f.data.length, "Cache-Control": "private, no-store" });
+  res.end(f.data);
+};
+const approved = (req) => { const a = pme(req, "contractor"); if (!a.approved) fail("Your account is waiting for approval", 403); return a; };
+route("POST", "/api/p/contractor/documents", (req, res, _m, buf) => json(res, 201, { documents: documents.add(approved(req).id, buf, q(req.url, "label"), q(req.url, "expires"), fail) }), { open: true, raw: true, limit: 10_000_000 });
+route("GET", "/api/p/contractor/documents/(\\d+)", (req, res, m) => sendDoc(res, documents.file(idOf(m), approved(req).id)), { open: true });
+route("DELETE", "/api/p/contractor/documents/(\\d+)", (req, res, m) => json(res, 200, { documents: documents.remove(idOf(m), approved(req).id) }), { open: true });
+route("GET", "/api/contractor-documents", (req, res) => json(res, 200, { documents: documents.all() }));
+route("GET", "/api/contractor-documents/(\\d+)", (req, res, m) => sendDoc(res, documents.file(idOf(m), null)));
 
 // Contractors: their profile, and their invoices to us.
 const sendPdf = (res, f) => {

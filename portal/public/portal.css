@@ -42,3 +42,16 @@ iframe.invoice{display:block;width:100%;height:640px;border:1px solid #DCE3F0;bo
   .top .menu button{display:block;width:100%;text-align:left;border:0;border-radius:6px;padding:.85rem .4rem;font-size:1.05rem}
   .brand{gap:.45rem}.brand b{font-size:.95rem}.brand .area{display:none}
 }
+
+/* contractor: room by room */
+.quick { display: flex; gap: .5rem; flex-wrap: wrap; }
+.access { background: #FFF4E5; padding: .6rem .8rem; border-radius: 8px; white-space: pre-line; }
+.rooms .room { display: flex; gap: .8rem; align-items: flex-start; padding: .6rem 0; border-bottom: 1px solid #e2e8f0; }
+.rooms img { width: 96px; height: 72px; object-fit: cover; border-radius: 6px; flex: none; }
+.rooms .room > div, .rooms .room > form { flex: 1; min-width: 0; }
+.rooms p { margin: .25rem 0; }
+.rooms .chip { margin-left: .4rem; }
+label.check { display: flex; gap: .6rem; align-items: center; margin: .8rem 0; }
+label.check[hidden] { display: none; }
+label.check input { width: auto; margin: 0; }
+.btn[hidden] { display: none; }

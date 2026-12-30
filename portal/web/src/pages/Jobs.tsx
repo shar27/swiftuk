@@ -166,7 +166,7 @@ export default function JobsPage() {
   );
 }
 
-const BLANK: Omit<Job, "id" | "tasks"> = { title: "", customer_name: "", customer_phone: "", customer_email: "", address: "", description: "", due_date: "", priority: "normal", status: "new", contractor_id: null, price_pence: 0, pay_pence: 0 };
+const BLANK: Omit<Job, "id" | "tasks"> = { title: "", customer_name: "", customer_phone: "", customer_email: "", address: "", description: "", due_date: "", priority: "normal", status: "new", contractor_id: null, price_pence: 0, pay_pence: 0, access: "" };
 const toPence = (s: string) => { const n = Math.round(Number(String(s).replace(/[£,\s]/g, "")) * 100); return Number.isFinite(n) && n >= 0 ? n : NaN; };
 
 function ReportSection({ job, extras, reloadExtras, reload }: { job: Job; extras: PortalExtras | null; reloadExtras: () => Promise<void>; reload: () => Promise<void> }) {
@@ -189,6 +189,14 @@ function ReportSection({ job, extras, reloadExtras, reload }: { job: Job; extras
       await reloadExtras(); await reload();
     } finally { setBusy(false); }
   });
+  const makeWord = guard(async () => {
+    setBusy(true);
+    try {
+      const r = (await api<{ report: { id: number; iteration: number; newProperty: boolean } }>("POST", `/api/jobs/${job.id}/room-report`, {})).report;
+      toast(r.newProperty ? "New property: report made from your latest layout. Check the front page." : `Iteration ${r.iteration} made. It's also under Inspections.`);
+      location.href = `${BASE}/api/inspections/${r.id}/download`;
+    } finally { setBusy(false); }
+  });
   return (
     <div className="sec">
       <h3>Photos and report</h3>
@@ -196,6 +204,14 @@ function ReportSection({ job, extras, reloadExtras, reload }: { job: Job; extras
         <p><a className="btn" href={`${BASE}/api/jobs/${job.id}/photos.zip`}>Download all {photos.length} photos (zip)</a>
           <small> {extras.photos_done_at ? `Sent by the contractor ${extras.photos_done_at}` : "The contractor is still adding photos"}</small></p>
       ) : <p className="sub">{job.contractor_id ? "No photos from the contractor yet." : "Assign a contractor above. They upload the photos from the contractor portal."}</p>}
+      {!!extras.rooms.length && (
+        <>
+          <details><summary>Rooms as described ({extras.rooms.filter((r) => r.title).length} of {extras.rooms.length} named)</summary>
+            <ul className="plain">{extras.rooms.map((r) => <li key={r.id}><a href={`${BASE}/api/files/${r.id}`}><b>{r.title || "Not named"}</b></a>{r.notes ? `: ${r.notes}` : ""}{r.unsure ? <small className="sub"> (not sure)</small> : null}</li>)}</ul>
+          </details>
+          {!!extras.photos_done_at && <p><button type="button" className="btn primary" disabled={busy} onClick={makeWord}>Make the Word report</button> <small>Built from these photos and headings, using the last report's layout. Check it before sending.</small></p>}
+        </>
+      )}
       {reports.map((x) => <p key={x.id}><a className="btn" href={`${BASE}/api/files/${x.id}`}>{x.filename}</a><small> sent {x.created_at}</small></p>)}
       <label htmlFor="rep-file">{reports.length ? "Send another report (PDF)" : "Send the report to the customer (PDF)"}</label>
       <div className="add">
@@ -289,6 +305,8 @@ function ContractorsDialog({ crew, reload, onClose }: { crew: Contractor[]; relo
   const [f, setF] = useState({ name: "", email: "", phone: "" });
   const [urls, setUrls] = useState<{ customer: string; contractor: string } | null>(null);
   useEffect(() => { api("GET", "/api/portal/contractors").then((r) => setUrls(r.urls)).catch(() => {}); }, []);
+  const [docs, setDocs] = useState<{ id: number; account_id: number; label: string; expires: string }[]>([]);
+  useEffect(() => { api<{ documents: typeof docs }>("GET", "/api/contractor-documents").then((r) => setDocs(r.documents)).catch(() => {}); }, []);
   const add = guard(async (e?: FormEvent) => {
     e?.preventDefault();
     await api("POST", "/api/portal/contractors", f);
@@ -310,6 +328,12 @@ function ContractorsDialog({ crew, reload, onClose }: { crew: Contractor[]; relo
                 })}>×</button></div>
             )) : <div className="empty"><b>No contractors yet</b>Add one below.</div>}
           </div>
+          {!!docs.length && (
+            <div className="sec"><h3>Their documents</h3>
+              <ul className="plain">{docs.map((d) => <li key={d.id}>{crew.find((c) => c.id === d.account_id)?.name || "Contractor"}: <a href={`${BASE}/api/contractor-documents/${d.id}`}>{d.label}</a>
+                {d.expires ? <small className="sub"> {d.expires < new Date().toLocaleDateString("en-CA") ? "EXPIRED" : "expires"} {fmtDay(d.expires)}</small> : null}</li>)}</ul>
+            </div>
+          )}
           <div className="grid">
             <div><label htmlFor="c-name">Name *</label><input id="c-name" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} required maxLength={100} /></div>
             <div><label htmlFor="c-email">Email *</label><input id="c-email" type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} required maxLength={200} /></div>
@@ -354,7 +378,7 @@ function JobDialog({ board, crew, jobId, reload, onClose }: { board: Board; crew
     const pay_pence = f.pay.trim() ? toPence(f.pay) : 0;
     if (Number.isNaN(pay_pence)) return toast("Enter the contractor pay in pounds, e.g. 90 or 90.00", true);
     const body = { title: f.title, customer_name: f.customer_name, customer_phone: f.customer_phone, customer_email: f.customer_email, address: f.address, description: f.description, due_date: f.due_date, priority: f.priority,
-      contractor_id: f.contractor ? Number(f.contractor) : null, price_pence, pay_pence };
+      contractor_id: f.contractor ? Number(f.contractor) : null, price_pence, pay_pence, access: f.access };
     if (isNew) {
       const j = await api<{ id: number }>("POST", "/api/jobs", body);
       toast("Job created");
@@ -414,6 +438,7 @@ function JobDialog({ board, crew, jobId, reload, onClose }: { board: Board; crew
             <div><label htmlFor="f-price">Price to invoice (£)</label><input id="f-price" inputMode="decimal" value={f.price} onChange={set("price")} placeholder="Invoiced when the report is uploaded" maxLength={12} /></div>
             <div><label htmlFor="f-pay">Contractor pay (£)</label><input id="f-pay" inputMode="decimal" value={f.pay} onChange={set("pay")} placeholder="Their invoice is made at Job done" maxLength={12} />
               {!!job?.pay_pence && extras && <small className="sub">{extras.accepted_at ? "Accepted by the contractor" : "Not accepted yet"}</small>}</div>
+            <div className="full"><label htmlFor="f-access">Getting in (key safe, parking). Only the contractor sees this</label><textarea id="f-access" value={f.access ?? ""} onChange={set("access")} maxLength={600} rows={2} /></div>
             <div className="full"><label htmlFor="f-description">Notes</label><textarea id="f-description" value={f.description} onChange={set("description")} maxLength={4000} rows={4} /></div>
             {!!extras?.updates.length && (
               <div className="full"><b>Activity and contractor notes</b>
