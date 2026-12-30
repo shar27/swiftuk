@@ -48,3 +48,15 @@ test("someone invited by email is asked to sign up, and fills in their own detai
   assert.equal(portals.contractorHome(a).needs_details, undefined);
   assert.throws(() => portals.saveDetails(a, { name: "Other", phone: "07000 000001" }, fail), /already/);
 });
+
+test("history: a contractor sees only their own, and sent reports date the next visit", async () => {
+  const history = await import("../history.js");
+  const fail = (m) => { throw new Error(m); };
+  history.add({ kind: "contractor_report", account_id: 1, filename: "a.pdf", sha: "a", data: Buffer.from("%PDF") });
+  history.add({ kind: "sent_report", address: "9 history road", sent_on: "2026-03-04", filename: "b.docx", sha: "b" });
+  const [mine] = history.listFor(1);
+  assert.equal(history.listFor(1).length, 1);
+  assert.equal(history.file(mine.id, 1, fail).filename, "a.pdf");
+  assert.throws(() => history.file(mine.id, 2, fail), /not found/);
+  assert.equal(visits.lastReportDay("9 History Road"), "2026-03-04");
+});

@@ -3,6 +3,7 @@
 import { db, moveJob } from "./db.js";
 import "./inspections.js"; // creates inspection_reports
 import * as portals from "./portals.js";
+import "./history.js"; // reports emailed before the portal
 
 const has = (t, c) => db.prepare(`PRAGMA table_info(${t})`).all().some((x) => x.name === c);
 if (!has("jobs", "repeat_weeks")) db.exec("ALTER TABLE jobs ADD COLUMN repeat_weeks INTEGER NOT NULL DEFAULT 0");
@@ -20,6 +21,7 @@ export function lastReportDay(address) {
     const m = /^(\d{2})\/(\d{2})\/(\d{2})$/.exec(r.date_text);
     return r.sent_at || (m ? `20${m[3]}-${m[2]}-${m[1]}` : "");
   });
+  for (const h of db.prepare("SELECT address, sent_on FROM history_files WHERE kind = 'sent_report'").all()) if (key(h.address) === key(address)) days.push(h.sent_on);
   return days.sort().at(-1) || "";
 }
 

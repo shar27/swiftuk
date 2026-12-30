@@ -197,9 +197,10 @@ function contractor(d) {
     jobs: () => { const todo = d.jobs.filter(waiting), sent = d.jobs.filter((j) => !waiting(j)); return [calendarBox(d), h("h1", {}, `Your jobs (${todo.length})`), todo.length ? todo.map((j) => workCard(j, d, show)) : h("div", { class: "box" }, h("p", {}, "No jobs waiting for photos.")),
       sent.length ? [h("h1", {}, "Sent"), sent.map((j) => workCard(j, d, show))] : null]; },
     invoices: () => invoicesView(d, show),
+    past: () => pastWork(d),
     profile: () => profileView(d, showProgress),
   };
-  const pages = [["jobs", "Jobs"], ["invoices", "Invoices"], ["profile", "Profile"]];
+  const pages = [["jobs", "Jobs"], ["invoices", "Invoices"], ...(d.history?.length ? [["past", "Past work"]] : []), ["profile", "Profile"]];
   const tabs = pages.map(([id, text]) => h("button", { type: "button", role: "tab", id: `tab-${id}`, onclick: () => show(id) }, text));
   const progressBox = h("div", {});
   const showProgress = () => progressBox.replaceChildren(...(d.profile.percent < 100 ? [h("div", { class: "box" },
@@ -469,6 +470,19 @@ async function asPhoto(file) {
 }
 
 // Optional paperwork: insurance, certificates.
+// Reports and invoices they sent us by email before the portal.
+function pastWork(d) {
+  const day = (iso) => (iso ? new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }) : "");
+  const list = (kind, title, label) => {
+    const rows = d.history.filter((r) => r.kind === kind);
+    return rows.length ? h("div", { class: "box" }, h("h2", {}, `${title} (${rows.length})`), h("ul", { class: "past" }, rows.map((r) =>
+      h("li", {}, h("a", { href: `/api/p/contractor/history/${r.id}`, target: "_blank", rel: "noopener" }, label(r)))))) : null;
+  };
+  return [h("h1", {}, "Past work"),
+    list("contractor_report", "Your reports", (r) => `${day(r.doc_date)} · ${r.address || r.filename}`),
+    list("contractor_invoice", "Invoices you sent", (r) => `${day(r.doc_date)} · ${r.number || "Invoice"} · £${(r.amount_pence / 100).toFixed(2)}`)].filter(Boolean);
+}
+
 function documentsBox(d) {
   const list = h("ul", { class: "plain" });
   const label = h("input", { id: "doc-label", maxlength: "80", required: true, placeholder: "e.g. Public liability insurance" });

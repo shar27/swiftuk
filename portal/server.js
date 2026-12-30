@@ -23,6 +23,7 @@ import * as ci from "./contractor-invoices.js";
 import * as rooms from "./rooms.js";
 import * as visits from "./visits.js";
 import * as documents from "./documents.js";
+import * as history from "./history.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const COOKIE = "jb_session";
@@ -485,7 +486,7 @@ route("POST", `/api/p/${R}/verify`, (req, res, m, b) => {
 route("POST", `/api/p/${R}/logout`, (req, res, m) => { portals.logout(ptoken(req, m[1])); json(res, 200, { ok: true }, { "Set-Cookie": pcookie(m[1], "", 0) }); }, { open: true });
 route("GET", `/api/p/${R}/home`, (req, res, m) => {
   const a = pme(req, m[1]);
-  if (m[1] === "contractor") return json(res, 200, { ...portals.contractorHome(a), ...(a.approved ? { profile: ci.profile(a), invoices: ci.invoicesOf(a), documents: documents.listFor(a.id) } : {}) });
+  if (m[1] === "contractor") return json(res, 200, { ...portals.contractorHome(a), ...(a.approved ? { profile: ci.profile(a), invoices: ci.invoicesOf(a), documents: documents.listFor(a.id), history: history.listFor(a.id) } : {}) });
   json(res, 200, { ...portals.customerHome(a), booking: bookings.enabled() ? { pricePence: bookings.PRICE_PENCE, noticeDays: bookings.NOTICE_DAYS, frequencies: bookings.FREQUENCIES, keyMethods: bookings.KEY_METHODS, square: square.publicConfig() } : null });
 }, { open: true });
 route("GET", `/api/p/${R}/files/(\\d+)`, (req, res, m) => sendFile(res, portals.fileFor(pme(req, m[1]), Number(m[2]))), { open: true });
@@ -522,6 +523,9 @@ const approved = (req) => { const a = pme(req, "contractor"); if (!a.approved) f
 route("POST", "/api/p/contractor/documents", (req, res, _m, buf) => json(res, 201, { documents: documents.add(approved(req).id, buf, q(req.url, "label"), q(req.url, "expires"), fail) }), { open: true, raw: true, limit: 10_000_000 });
 route("GET", "/api/p/contractor/documents/(\\d+)", (req, res, m) => sendDoc(res, documents.file(idOf(m), approved(req).id)), { open: true });
 route("DELETE", "/api/p/contractor/documents/(\\d+)", (req, res, m) => json(res, 200, { documents: documents.remove(idOf(m), approved(req).id) }), { open: true });
+route("GET", "/api/p/contractor/history/(\\d+)", (req, res, m) => pdfFile(res, history.file(idOf(m), approved(req).id, fail)), { open: true });
+route("GET", "/api/history", (req, res) => json(res, 200, { files: history.all() }));
+route("GET", "/api/history/(\\d+)", (req, res, m) => pdfFile(res, history.file(idOf(m), null, fail)));
 route("GET", "/api/contractor-documents", (req, res) => json(res, 200, { documents: documents.all() }));
 route("GET", "/api/contractor-documents/(\\d+)", (req, res, m) => sendDoc(res, documents.file(idOf(m), null)));
 

@@ -307,6 +307,8 @@ function ContractorsDialog({ crew, reload, onClose }: { crew: Contractor[]; relo
   const [urls, setUrls] = useState<{ customer: string; contractor: string } | null>(null);
   useEffect(() => { api("GET", "/api/portal/contractors").then((r) => setUrls(r.urls)).catch(() => {}); }, []);
   const [docs, setDocs] = useState<{ id: number; account_id: number; label: string; expires: string }[]>([]);
+  const [past, setPast] = useState<{ id: number; account_id: number | null; kind: string; address: string; doc_date: string; sent_on: string; has_file: number; filename: string }[]>([]);
+  useEffect(() => { api<{ files: typeof past }>("GET", "/api/history").then((r) => setPast(r.files)).catch(() => {}); }, []);
   useEffect(() => { api<{ documents: typeof docs }>("GET", "/api/contractor-documents").then((r) => setDocs(r.documents)).catch(() => {}); }, []);
   const add = guard(async (e?: FormEvent) => {
     e?.preventDefault();
@@ -329,6 +331,17 @@ function ContractorsDialog({ crew, reload, onClose }: { crew: Contractor[]; relo
                 })}>×</button></div>
             )) : <div className="empty"><b>No contractors yet</b>Add one below.</div>}
           </div>
+          {!!past.length && (
+            <div className="sec"><h3>History from email</h3>
+              {([["contractor_report", "Contractor reports"], ["contractor_invoice", "Contractor invoices"], ["sent_report", "Reports sent to clients"]] as const).map(([kind, title]) => {
+                const rows = past.filter((r) => r.kind === kind);
+                return rows.length ? <details key={kind}><summary>{title} ({rows.length})</summary><ul className="plain">{rows.map((r) => {
+                  const text = `${r.doc_date} · ${r.address || r.filename}${r.sent_on && kind === "sent_report" ? ` · emailed ${r.sent_on}` : ""}`;
+                  return <li key={r.id}>{r.has_file ? <a href={`${BASE}/api/history/${r.id}`} target="_blank" rel="noreferrer">{text}</a> : text}</li>;
+                })}</ul></details> : null;
+              })}
+            </div>
+          )}
           {!!docs.length && (
             <div className="sec"><h3>Their documents</h3>
               <ul className="plain">{docs.map((d) => <li key={d.id}>{crew.find((c) => c.id === d.account_id)?.name || "Contractor"}: <a href={`${BASE}/api/contractor-documents/${d.id}`}>{d.label}</a>
