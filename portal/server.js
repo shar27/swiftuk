@@ -27,6 +27,7 @@ import * as history from "./history.js";
 import * as quotes from "./quotes.js";
 import * as company from "./company.js";
 import * as calls from "./calls.js";
+import * as reminders from "./reminders.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const COOKIE = "jb_session";
@@ -342,6 +343,8 @@ route("GET", "/api/leads", (req, res) => { const u = new URL(req.url, "http://x"
 route("POST", "/api/leads", (req, res, _m, b) => json(res, 201, { lead: leads.get(leads.create(b, fail).id) }));
 route("PATCH", "/api/leads/(\\d+)", (req, res, m, b) => json(res, 200, { lead: leads.update(idOf(m), b, fail) }));
 route("DELETE", "/api/leads/(\\d+)", (req, res, m) => { if (!leads.remove(idOf(m))) fail("Lead not found", 404); json(res, 200, { ok: true }); });
+route("GET", "/api/leads/(\\d+)/notes", (req, res, m) => json(res, 200, { notes: leads.notes(idOf(m)) }));
+route("POST", "/api/leads/(\\d+)/notes", (req, res, m, b) => json(res, 201, { notes: leads.addNote(idOf(m), b?.text, fail) }));
 route("POST", "/api/leads/(\\d+)/convert", (req, res, m) => json(res, 200, leads.convertToJob(idOf(m), fail)));
 // The website's enquiry form posts here (server to server). Needs LEADS_SECRET; without it the endpoint doesn't exist.
 // The phone assistant's call reports. Only ElevenLabs knows the signing secret.
@@ -750,4 +753,5 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   squareSync.startSchedule(); bank.startSchedule();
   bookings.startSchedule();
 outreach.startSchedule();
+  reminders.startSchedule();
 }

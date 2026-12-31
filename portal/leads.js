@@ -22,6 +22,12 @@ CREATE TABLE IF NOT EXISTS leads (
   updated_at   TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS idx_leads_status ON leads(status);
+CREATE TABLE IF NOT EXISTS lead_notes (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  lead_id    INTEGER NOT NULL REFERENCES leads(id) ON DELETE CASCADE,
+  text       TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
 CREATE TABLE IF NOT EXISTS suppressed (email TEXT PRIMARY KEY, reason TEXT NOT NULL DEFAULT 'unsubscribed', created_at TEXT NOT NULL DEFAULT (datetime('now')));
 CREATE TABLE IF NOT EXISTS outreach_emails (
   id         INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -124,13 +130,22 @@ export function update(id, b, fail) {
 }
 export const remove = (id) => db.prepare("DELETE FROM leads WHERE id = ?").run(id).changes;
 
+export const notes = (id) => db.prepare("SELECT id, text, created_at FROM lead_notes WHERE lead_id = ? ORDER BY id DESC LIMIT 200").all(id).map(row);
+export function addNote(id, value, fail) {
+  if (!get(id)) fail("Lead not found", 404);
+  const v = text(value, 2000);
+  if (!v) fail("Write the note first");
+  db.prepare("INSERT INTO lead_notes (lead_id, text) VALUES (?, ?)").run(id, v);
+  return notes(id);
+}
+
 /** Turn a lead into a job on the board (once), and mark the lead won. */
 export function convertToJob(id, fail) {
   const l = get(id); if (!l) fail("Lead not found", 404);
   if (l.job_id && getJob(l.job_id)) fail("This lead already has a job", 409);
   const title = (l.service || "Enquiry") + (l.name ? `: ${l.name}` : "");
   const r = db.prepare("INSERT INTO jobs (title, customer_name, customer_phone, customer_email, address, description) VALUES (?,?,?,?,?,?)")
-    .run(title.slice(0, 140), l.name, l.phone, l.email, l.address, [l.message, l.note && `Notes: ${l.note}`].filter(Boolean).join("\n\n").slice(0, 4000));
+    .run(title.slice(0, 140), l.name, l.phone, l.email, l.address, [l.message, l.note && `Notes: ${l.note}`, ...notes(id).reverse().map((n) => `${n.created_at.slice(0, 10)}: ${n.text}`)].filter(Boolean).join("\n\n").slice(0, 4000));
   const jobId = Number(r.lastInsertRowid);
   moveJob(jobId, "new", 0);
   db.prepare("UPDATE leads SET job_id = ?, status = 'customer', lost_reason = '', updated_at = datetime('now') WHERE id = ?").run(jobId, id);

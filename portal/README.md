@@ -41,6 +41,9 @@ Two more sign-ins sit beside the admin, at `/customer` and `/contractor`. To giv
 - **On phones:** both portals can be added to the home screen as an app (☰ → Add to your phone). Nothing is stored on the phone, so it needs a signal.
 - **You send the report:** open the job, **Download all photos (zip)**, write the report, then **Send report** with the PDF. The customer is emailed and downloads it from their account (they never see the raw photos), the job moves to Done, and if it has a price the invoice is issued with it. Sending another report later never invoices twice.
 
+## Reminders
+At 9am and 4pm UK time `NOTIFY_TO` gets one email listing open enquiries (until turned into a job or marked Lost; a later "Follow up on" date pauses one) and unfinished jobs with no contractor.
+
 ## Email
 - **Alerts to you** (`NOTIFY_TO`): job created, job moved, task added, task completed. Choose which with `NOTIFY_EVENTS`.
 - **Updates to customers**: open a job, write a message, press "Email customer" (needs a customer email on the job).

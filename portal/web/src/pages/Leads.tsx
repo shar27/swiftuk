@@ -133,9 +133,11 @@ function LeadDialog({ id, ost, onClose }: { id: number; ost: OutreachStatus | nu
   const [l, setL] = useState<Lead | null>(null); const [emails, setEmails] = useState<{ step: number; subject: string; status: string; sent_at: string }[]>([]);
   const [subject, setSubject] = useState(""); const [body, setBody] = useState(""); const [busy, setBusy] = useState("");
   const [value, setValue] = useState("");
+  const [notes, setNotes] = useState<{ id: number; text: string; created_at: string }[]>([]); const [note, setNote] = useState("");
   const apply = (x: Lead) => { setL(x); setSubject(x.o_subject); setBody(x.o_body); setValue(x.value_pence ? poundsText(x.value_pence) : ""); };
   const reload = useCallback(async () => {
     const r = await api<LeadList>("GET", "/api/leads"); const x = r.leads.find((y) => y.id === id); if (x) apply(x);
+    setNotes((await api<{ notes: typeof notes }>("GET", `/api/leads/${id}/notes`)).notes);
     api<{ emails: typeof emails }>("GET", `/api/outreach/${id}/history`).then((h) => setEmails(h.emails)).catch(() => {});
   }, [id]);
   useEffect(() => { guard(reload)(); }, [reload, guard]);
@@ -165,7 +167,13 @@ function LeadDialog({ id, ost, onClose }: { id: number; ost: OutreachStatus | nu
           {l.found_via && <><dt>Found us</dt><dd>{l.found_via}</dd></>}
         </dl>
         {l.message && <><h3>Their message</h3><p style={{ whiteSpace: "pre-wrap" }}>{l.message}</p></>}
-        <Field id="d-note" label="Your notes"><textarea id="d-note" rows={3} defaultValue={l.note} onBlur={(e) => e.target.value !== l.note && patch({ note: e.target.value })} /></Field>
+        <section aria-label="Notes">
+          <Field id="d-new-note" label="Add a note (e.g. who you're chasing for a quote)"><textarea id="d-new-note" rows={3} value={note} onChange={(e) => setNote(e.target.value)} /></Field>
+          <div className="actions"><button className="btn primary" disabled={!!busy || !note.trim()} onClick={() => run("note", async () => { await api("POST", `/api/leads/${id}/notes`, { text: note }); setNote(""); toast("Note saved"); })}>Save note</button></div>
+          {!isO && !l.job_id && !["customer", "lost"].includes(l.status) && <p className="hint">You'll be emailed a reminder morning and afternoon until this is turned into a job or marked Lost. To pause it, set "Follow up on" to a later date.</p>}
+          {notes.length > 0 && <ul className="plain">{notes.map((n) => <li key={n.id}><small>{when(n.created_at)}</small><br /><span style={{ whiteSpace: "pre-wrap" }}>{n.text}</span></li>)}</ul>}
+        </section>
+        <Field id="d-note" label={isO ? "About them (used to personalise the email)" : "Summary"}><textarea id="d-note" rows={2} defaultValue={l.note} onBlur={(e) => e.target.value !== l.note && patch({ note: e.target.value })} /></Field>
 
         {isO && <section aria-label="Outreach">
           <h3>Outreach · {O_LABEL[l.o_state]}{l.o_state === "active" ? ` · ${l.o_step} of 3 sent${l.o_next ? `, next ${when(l.o_next)}` : ""}` : ""}</h3>

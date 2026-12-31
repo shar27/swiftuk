@@ -48,6 +48,7 @@ function Card({ job, dragging, onOpen, onDragStart, onDragEnd }: { job: Job; dra
         {!!job.repeat_weeks && <span className="chip" title="Repeat visit">↻ {job.repeat_weeks === 1 ? "weekly" : `every ${job.repeat_weeks} weeks`}</span>}
         {job.due_date && <span className={`chip ${job.status !== "done" && job.due_date < today() ? "late" : ""}`}>Due {fmtDay(job.due_date)}</span>}
         {job.tasks.length > 0 && <span className={`chip ${done === job.tasks.length ? "ok" : ""}`}>✓ {done}/{job.tasks.length}</span>}
+        {job.status !== "done" && !job.contractor_id && <span className="chip late" title="You'll be emailed about this twice a day until a contractor is assigned">Book in contractor</span>}
         {job.contractor_name && <span className="chip" title="Contractor">👷 {job.contractor_name}</span>}
         {!!job.report_files && <span className="chip ok">Report sent</span>}
         {!job.report_files && job.photos_done && <span className="chip late" title="The contractor sent the photos: write and send the report">📷 {job.photos} photos: report needed</span>}
