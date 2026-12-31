@@ -28,6 +28,7 @@ import * as quotes from "./quotes.js";
 import * as company from "./company.js";
 import * as calls from "./calls.js";
 import * as reminders from "./reminders.js";
+import { emailPerson } from "./message.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const COOKIE = "jb_session";
@@ -345,6 +346,11 @@ route("PATCH", "/api/leads/(\\d+)", (req, res, m, b) => json(res, 200, { lead: l
 route("DELETE", "/api/leads/(\\d+)", (req, res, m) => { if (!leads.remove(idOf(m))) fail("Lead not found", 404); json(res, 200, { ok: true }); });
 route("GET", "/api/leads/(\\d+)/notes", (req, res, m) => json(res, 200, { notes: leads.notes(idOf(m)) }));
 route("POST", "/api/leads/(\\d+)/notes", (req, res, m, b) => json(res, 201, { notes: leads.addNote(idOf(m), b?.text, fail) }));
+route("POST", "/api/leads/(\\d+)/email", async (req, res, m, b) => {
+  const lead = leads.get(idOf(m)); if (!lead) fail("Lead not found", 404);
+  const sent = await emailPerson(lead.email, b, fail);
+  json(res, 200, { notes: leads.addNote(lead.id, `Emailed them: ${sent.subject}\n${sent.body}`, fail) });
+});
 route("POST", "/api/leads/(\\d+)/convert", (req, res, m) => json(res, 200, leads.convertToJob(idOf(m), fail)));
 // The website's enquiry form posts here (server to server). Needs LEADS_SECRET; without it the endpoint doesn't exist.
 // The phone assistant's call reports. Only ElevenLabs knows the signing secret.
@@ -447,6 +453,11 @@ route("GET", "/api/inspections/(\\d+)/download", (req, res, m) => {
 // Admin side: contractor accounts, and what contractors have posted on a job.
 route("GET", "/api/portal/contractors", (req, res) => json(res, 200, { contractors: portals.contractors().map((c) => { const { percent, missing } = ci.profile(c); return { ...c, percent, missing }; }), urls: { customer: portals.portalUrl("customer"), contractor: portals.portalUrl("contractor") } }));
 route("POST", "/api/portal/contractors", (req, res, _m, b) => json(res, 201, { contractor: portals.addContractor(b, fail) }));
+route("POST", "/api/portal/contractors/(\\d+)/email", async (req, res, m, b) => {
+  const c = portals.account(idOf(m)); if (!c || c.role !== "contractor") fail("Contractor not found", 404);
+  await emailPerson(c.email, b, fail);
+  json(res, 200, { ok: true });
+});
 route("POST", "/api/portal/contractors/(\\d+)/approve", (req, res, m) => { if (!portals.approveContractor(idOf(m))) fail("Contractor not found", 404); json(res, 200, { ok: true }); });
 route("DELETE", "/api/portal/contractors/(\\d+)", (req, res, m) => { if (!portals.removeContractor(idOf(m))) fail("Contractor not found", 404); json(res, 200, { ok: true }); });
 route("GET", "/api/jobs/(\\d+)/portal", (req, res, m) => { need(idOf(m)); json(res, 200, portals.adminJobExtras(idOf(m))); });

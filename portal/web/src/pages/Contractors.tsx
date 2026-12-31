@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Shell } from "../components/Shell";
+import { Message } from "../components/Message";
 import { api, fmtDate } from "../lib";
 import { useToast } from "../toast";
 import type { Contractor } from "../types";
@@ -22,6 +23,7 @@ export default function ContractorsPage() {
             <h3>{c.name || c.email}</h3>
             <p>{status(c)}{c.created_at ? ` · added ${fmtDate(c.created_at.slice(0, 10))}` : ""} · {c.open_jobs} open {c.open_jobs === 1 ? "job" : "jobs"}</p>
             <p><a href={`mailto:${c.email}`}>{c.email}</a>{c.phone && <> · <a href={`tel:${c.phone.replace(/\s/g, "")}`}>{c.phone}</a></>}{c.trade && ` · ${c.trade}`}</p>
+            <Message name={c.name} phone={c.phone} email={c.email} emailUrl={`/api/portal/contractors/${c.id}/email`} />
             <p><strong>Profile {c.percent ?? 0}% complete</strong></p>
             <progress max={100} value={c.percent ?? 0} aria-label={`Profile of ${c.name || c.email}`} style={{ width: "100%" }} />
             {!!c.missing?.length && <p className="sub">Still needed: {c.missing.join(", ")}.</p>}

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Dialog, DlgFrame, Field, useConfirm } from "../components/Dialog";
 import { Shell } from "../components/Shell";
+import { Message } from "../components/Message";
 import { api, errMsg, fmtDate, money, parsePounds, poundsText } from "../lib";
 import { useToast } from "../toast";
 import type { Lead, LeadList, OutreachStatus } from "../types";
@@ -166,6 +167,8 @@ function LeadDialog({ id, ost, onClose }: { id: number; ost: OutreachStatus | nu
           <dt>Source</dt><dd>{SOURCE_LABEL[l.source]}{l.value_pence ? ` · worth about ${money(l.value_pence)}` : ""}</dd>
           {l.found_via && <><dt>Found us</dt><dd>{l.found_via}</dd></>}
         </dl>
+        {!isO && <Message name={l.name} about={l.service ? `your enquiry (${l.service})` : "your enquiry"} phone={l.phone} email={l.email} emailUrl={`/api/leads/${id}/email`}
+          onDone={(what) => run("msg", async () => { if (what) await api("POST", `/api/leads/${id}/notes`, { text: what }); })} />}
         {l.message && <><h3>Their message</h3><p style={{ whiteSpace: "pre-wrap" }}>{l.message}</p></>}
         <section aria-label="Notes">
           <Field id="d-new-note" label="Add a note (e.g. who you're chasing for a quote)"><textarea id="d-new-note" rows={3} value={note} onChange={(e) => setNote(e.target.value)} /></Field>
