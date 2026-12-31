@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Dialog, DlgFrame, Field, useConfirm } from "../components/Dialog";
 import { Shell } from "../components/Shell";
 import { Message } from "../components/Message";
-import { api, errMsg, fmtDate, money, parsePounds, poundsText } from "../lib";
+import { BASE, api, errMsg, fmtDate, money, parsePounds, poundsText } from "../lib";
 import { useToast } from "../toast";
 import type { Lead, LeadList, OutreachStatus } from "../types";
 
@@ -55,7 +55,7 @@ export default function LeadsPage() {
               <tr key={l.id}>
                 <td><button className="linkbtn" onClick={() => setOpen(l.id)}><b>{title(l)}</b></button><div className="sub">{[l.company && l.name, l.service].filter(Boolean).join(" · ") || l.email}</div></td>
                 <td>{kind === "outreach" ? <span className={`chip ${l.o_state === "replied" ? "ok" : l.o_state === "unsubscribed" || l.o_state === "bounced" ? "late" : ""}`}>{O_LABEL[l.o_state]}{l.o_state === "active" ? ` (${l.o_step}/3)` : ""}</span> : <>{SOURCE_LABEL[l.source]}{l.found_via && <div className="sub">{l.found_via.split(" · ")[0]}</div>}</>}</td>
-                <td><span className={`chip ${l.status === "customer" ? "ok" : l.status === "warm" || l.status === "awaiting_quote" || l.status === "qualified" ? "high" : l.status === "lost" ? "low" : ""}`}>{STATUS_LABEL[l.status]}</span></td>
+                <td><span className={`chip ${l.status === "customer" ? "ok" : l.status === "warm" || l.status === "awaiting_quote" || l.status === "qualified" ? "high" : l.status === "lost" ? "low" : ""}`}>{STATUS_LABEL[l.status]}</span>{l.draft === "ready" && <div className="sub">Reply ready to check</div>}{l.draft === "you" && <div className="sub">Needs your reply</div>}</td>
                 <td>{kind === "outreach" ? (l.o_next ? when(l.o_next) : "") : (l.follow_up ? fmtDate(l.follow_up) : "")}</td>
                 <td>{when(l.created_at)}</td>
               </tr>))}</tbody>
@@ -135,10 +135,13 @@ function LeadDialog({ id, ost, onClose }: { id: number; ost: OutreachStatus | nu
   const [subject, setSubject] = useState(""); const [body, setBody] = useState(""); const [busy, setBusy] = useState("");
   const [value, setValue] = useState("");
   const [notes, setNotes] = useState<{ id: number; text: string; created_at: string }[]>([]); const [note, setNote] = useState("");
+  const [files, setFiles] = useState<{ id: number; filename: string; type: string }[]>([]);
+  const [draft, setDraft] = useState<{ subject: string; body: string; flag: string } | null>(null);
   const apply = (x: Lead) => { setL(x); setSubject(x.o_subject); setBody(x.o_body); setValue(x.value_pence ? poundsText(x.value_pence) : ""); };
   const reload = useCallback(async () => {
     const r = await api<LeadList>("GET", "/api/leads"); const x = r.leads.find((y) => y.id === id); if (x) apply(x);
-    setNotes((await api<{ notes: typeof notes }>("GET", `/api/leads/${id}/notes`)).notes);
+    const n = await api<{ notes: typeof notes; files: typeof files; draft: typeof draft }>("GET", `/api/leads/${id}/notes`);
+    setNotes(n.notes); setFiles(n.files); setDraft(n.draft);
     api<{ emails: typeof emails }>("GET", `/api/outreach/${id}/history`).then((h) => setEmails(h.emails)).catch(() => {});
   }, [id]);
   useEffect(() => { guard(reload)(); }, [reload, guard]);
@@ -167,6 +170,18 @@ function LeadDialog({ id, ost, onClose }: { id: number; ost: OutreachStatus | nu
           <dt>Source</dt><dd>{SOURCE_LABEL[l.source]}{l.value_pence ? ` · worth about ${money(l.value_pence)}` : ""}</dd>
           {l.found_via && <><dt>Found us</dt><dd>{l.found_via}</dd></>}
         </dl>
+        {draft?.flag && <p className="chip late">Needs your reply: {draft.flag}</p>}
+        {draft?.body && <section aria-label="Drafted reply">
+          <h3>Drafted reply to {l.email}</h3>
+          <Field id="r-sub" label="Subject"><input id="r-sub" value={draft.subject} onChange={(e) => setDraft({ ...draft, subject: e.target.value })} /></Field>
+          <Field id="r-body" label="Message (nothing is sent until you press Send)"><textarea id="r-body" rows={8} value={draft.body} onChange={(e) => setDraft({ ...draft, body: e.target.value })} /></Field>
+          <div className="actions">
+            <button className="btn primary" disabled={!!busy} onClick={() => run("reply", async () => { await api("POST", `/api/leads/${id}/draft`, { subject: draft.subject, body: draft.body }); toast("Email sent"); })}>Send reply</button>
+            <button className="btn" disabled={!!busy} onClick={() => run("reply", () => api("DELETE", `/api/leads/${id}/draft`))}>Discard</button>
+          </div>
+        </section>}
+        {files.length > 0 && <><h3>Their photos and files</h3><p>{files.map((f) => <a key={f.id} href={`${BASE}/api/leads/${id}/files/${f.id}`} target="_blank" rel="noreferrer" style={{ display: "inline-block", marginRight: 8 }}>
+          {/^image\/(jpeg|png|webp|gif)$/.test(f.type) ? <img src={`${BASE}/api/leads/${id}/files/${f.id}`} alt={f.filename} style={{ width: 110, height: 110, objectFit: "cover", borderRadius: 6 }} /> : f.filename}</a>)}</p></>}
         {!isO && <Message name={l.name} about={l.service ? `your enquiry (${l.service})` : "your enquiry"} phone={l.phone} email={l.email} emailUrl={`/api/leads/${id}/email`}
           onDone={(what) => run("msg", async () => { if (what) await api("POST", `/api/leads/${id}/notes`, { text: what }); })} />}
         {l.message && <><h3>Their message</h3><p style={{ whiteSpace: "pre-wrap" }}>{l.message}</p></>}

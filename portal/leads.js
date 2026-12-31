@@ -101,7 +101,9 @@ export function list({ status, q, kind } = {}) {
   const leads = db.prepare(`SELECT * FROM leads ${w.length ? "WHERE " + w.join(" AND ") : ""} ORDER BY (status IN ('customer','lost')), created_at DESC, id DESC LIMIT 1000`).all(...a).map(row);
   const counts = Object.fromEntries(STATUSES.map((s) => [s, 0]));
   for (const r of db.prepare(`SELECT status, COUNT(*) n FROM leads ${kind === "inbound" || kind === "outreach" ? "WHERE kind = ?" : ""} GROUP BY status`).all(...(kind === "inbound" || kind === "outreach" ? [kind] : []))) counts[r.status] = r.n;
-  return { leads, counts };
+  let drafts = new Map();
+  try { drafts = new Map(db.prepare("SELECT lead_id, body, flag FROM lead_drafts").all().map((d) => [d.lead_id, d.flag ? "you" : d.body ? "ready" : ""])); } catch { /* table not created yet */ }
+  return { leads: leads.map((l) => ({ ...l, draft: drafts.get(l.id) || "" })), counts };
 }
 export const get = (id) => row(db.prepare("SELECT * FROM leads WHERE id = ?").get(id));
 

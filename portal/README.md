@@ -51,6 +51,11 @@ At 9am and 4pm UK time `NOTIFY_TO` gets one email listing open enquiries (until 
 - `FROM_EMAIL` must be on a domain you've verified in Resend. Until then use `onboarding@resend.dev`,
   which Resend only delivers to the email address of your own Resend account.
 
+## Replies and drafted answers
+- Each new website, chat or phone enquiry with an email address gets a draft on the lead asking only for what is missing (phone, full postcode, description, photos). Nothing is sent to a customer until you press **Send reply**.
+- With `INBOUND_ADDRESS` set, customers reply to that address. The portal forwards each reply to `NOTIFY_TO`, saves the text and photos on the lead and drafts the next message. Prices, dates, complaints, emergencies and anything asked for twice are flagged for a person instead.
+- Setup: a Resend receiving domain (MX record on a subdomain, never the root), then `INBOUND_ADDRESS` on that domain, and a Resend `email.received` webhook to `/api/inbound/resend`. Set the variable only after the domain verifies, or replies bounce.
+
 ## Security notes
 - HttpOnly SameSite=Strict session cookie; 5 failed attempts / 15 min per IP and per username (note: that also means someone can briefly lock out a username they know). Behind a reverse proxy set `TRUST_PROXY=1` so limits use the real client IP.
 - Set `COOKIE_SECURE=1` and serve over HTTPS when deployed (e.g. behind Caddy/nginx or a platform's TLS). Do not expose plain HTTP to the internet.

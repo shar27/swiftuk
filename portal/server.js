@@ -29,6 +29,7 @@ import * as company from "./company.js";
 import * as calls from "./calls.js";
 import * as reminders from "./reminders.js";
 import { emailPerson } from "./message.js";
+import * as inbound from "./inbound.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const COOKIE = "jb_session";
@@ -113,6 +114,7 @@ const need = (id, what = "Job") => { const j = getJob(id); if (!j) throw new Htt
 const routes = [];
 const route = (method, pattern, fn, { open = false, limit, raw = false, rawJson = false } = {}) => routes.push({ method, re: new RegExp(`^${pattern}$`), fn, open, limit, raw, rawJson });
 
+const draftFor = (id) => inbound.prepare(id).catch((e) => console.error("draft:", e.message));
 const GENERIC_BAD = "Wrong username or password";
 async function issueCode(user) {
   const { id, code } = auth.startChallenge(user.id);
@@ -344,11 +346,24 @@ route("GET", "/api/leads", (req, res) => { const u = new URL(req.url, "http://x"
 route("POST", "/api/leads", (req, res, _m, b) => json(res, 201, { lead: leads.get(leads.create(b, fail).id) }));
 route("PATCH", "/api/leads/(\\d+)", (req, res, m, b) => json(res, 200, { lead: leads.update(idOf(m), b, fail) }));
 route("DELETE", "/api/leads/(\\d+)", (req, res, m) => { if (!leads.remove(idOf(m))) fail("Lead not found", 404); json(res, 200, { ok: true }); });
-route("GET", "/api/leads/(\\d+)/notes", (req, res, m) => json(res, 200, { notes: leads.notes(idOf(m)) }));
+route("GET", "/api/leads/(\\d+)/notes", (req, res, m) => json(res, 200, { notes: leads.notes(idOf(m)), files: inbound.files(idOf(m)), draft: inbound.draftOf(idOf(m)) }));
+route("GET", "/api/leads/(\\d+)/files/(\\d+)", (req, res, m) => {
+  const f = inbound.file(Number(m[1]), Number(m[2])); if (!f) fail("Not found", 404);
+  res.writeHead(200, { "Content-Type": f.type, "Content-Length": f.size, "Cache-Control": "private, no-store", "Content-Disposition": `${f.type.startsWith("image/") ? "inline" : "attachment"}; filename="${f.filename}"` });
+  res.end(Buffer.from(f.data));
+});
+route("POST", "/api/leads/(\\d+)/draft", async (req, res, m, b) => { await inbound.sendDraft(idOf(m), b, fail); json(res, 200, { ok: true }); });
+route("DELETE", "/api/leads/(\\d+)/draft", (req, res, m) => { inbound.dismissDraft(idOf(m)); json(res, 200, { ok: true }); });
+// Resend tells us an email has arrived. Only its id is used; see inbound.js.
+route("POST", "/api/inbound/resend", async (req, res, _m, raw) => {
+  let event; try { event = JSON.parse(raw); } catch { fail("Bad request"); }
+  try { json(res, 200, { ok: true, result: await inbound.receive(event) }); }
+  catch (e) { console.error("inbound:", e.message); fail("Try again", 500); }
+}, { open: true, rawJson: true, limit: 200_000 });
 route("POST", "/api/leads/(\\d+)/notes", (req, res, m, b) => json(res, 201, { notes: leads.addNote(idOf(m), b?.text, fail) }));
 route("POST", "/api/leads/(\\d+)/email", async (req, res, m, b) => {
   const lead = leads.get(idOf(m)); if (!lead) fail("Lead not found", 404);
-  const sent = await emailPerson(lead.email, b, fail);
+  const sent = await emailPerson(lead.email, b, fail, undefined, inbound.address());
   json(res, 200, { notes: leads.addNote(lead.id, `Emailed them: ${sent.subject}\n${sent.body}`, fail) });
 });
 route("POST", "/api/leads/(\\d+)/convert", (req, res, m) => json(res, 200, leads.convertToJob(idOf(m), fail)));
@@ -360,7 +375,7 @@ route("POST", "/api/calls/elevenlabs", (req, res, _m, raw) => {
   if (!calls.signed(raw, req.headers["elevenlabs-signature"], secret)) fail("Not allowed", 401);
   let event; try { event = JSON.parse(raw.toString("utf8")); } catch { fail("Bad request"); }
   const lead = calls.record(event, fail);
-  if (lead) notify("call_lead", lead);
+  if (lead) { notify("call_lead", lead); draftFor(lead.id); }
   json(res, 200, { ok: true });
 }, { open: true, rawJson: true, limit: 2_000_000 });
 route("POST", "/api/leads/intake", (req, res, _m, b) => {
@@ -371,7 +386,7 @@ route("POST", "/api/leads/intake", (req, res, _m, b) => {
   if (!ok) fail("Not allowed", 401);
   const r = leads.create({ source: "website", name: b.name, email: b.email, phone: b.phone, address: b.postcode ? `Postcode ${b.postcode}` : b.address, service: b.service, message: b.message, found_via: b.found_via,
     note: /^[\w.-]{3,100}$/.test(String(b.site || "")) ? `Via ${b.site}` : "" }, fail, { dedupe: true }); // which of our websites it came from
-  if (!r.duplicate) notify("lead_created", leads.get(r.id));
+  if (!r.duplicate) { notify("lead_created", leads.get(r.id)); draftFor(r.id); }
   json(res, 200, { ok: true, id: r.id, duplicate: r.duplicate });
 }, { open: true, limit: 30_000 });
 // Website bookings. Only the site's own worker may call these two (same shared secret as the enquiry form).
@@ -406,7 +421,7 @@ route("POST", "/api/public/invoices/([A-Za-z0-9_-]{20,64})/pay", async (req, res
 route("POST", "/api/public/chat", async (req, res, _m, b) => {
   if (!chat.enabled()) fail("Not found", 404);
   if (!chat.secretOk(req.headers.authorization)) fail("Not allowed", 401);
-  const r = await chat.turn({ messages: b?.messages, found_via: b?.found_via, ip: String(req.headers["x-visitor-ip"] || "").slice(0, 64) }, notify);
+  const r = await chat.turn({ messages: b?.messages, found_via: b?.found_via, ip: String(req.headers["x-visitor-ip"] || "").slice(0, 64) }, (event, lead) => { notify(event, lead); draftFor(lead.id); });
   json(res, r.status, r.body);
 }, { open: true, limit: 12_000 });
 route("GET", "/api/outreach", (req, res) => json(res, 200, outreach.status()));
