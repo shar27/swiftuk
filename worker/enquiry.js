@@ -25,7 +25,7 @@ export async function onRequestPost({ request, env }) {
   if (b.website) return json(200, { ok: true });                    // honeypot filled in: pretend it worked, send nothing
 
   const d = { name: line(b.fname, 100), phone: line(b.user_number, 40), email: line(b.user_email, 200), postcode: line(b.user_postcode, 12),
-    service: line(b.user_enquiry, 80), message: text(b.message, 4000), page: line(b.current_url, 300) };
+    service: line(b.user_enquiry, 80), message: text(b.message, 4000), page: line(b.current_url, 300), found_via: line(b.found_via, 300) };
   if (!d.name || !d.phone || !d.service || !d.message || !/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(d.email) || !d.postcode) return json(422, { ok: false, error: "Please fill in every field." });
 
   // Also drop it in the admin portal's Leads inbox (best effort: a portal outage must never lose the email below).
@@ -35,7 +35,7 @@ export async function onRequestPost({ request, env }) {
   if (!env.RESEND_API_KEY || !env.ENQUIRY_FROM || !to.length) { console.error("enquiry: RESEND_API_KEY, ENQUIRY_FROM or ENQUIRY_TO is not set"); return json(500, { ok: false }); }
 
   let pageHost = ""; try { const u = new URL(d.page); if (u.protocol === "https:") pageHost = u.href; } catch { /* ignore */ }
-  const rows = [["Name", d.name], ["Phone", d.phone], ["Email", d.email], ["Postcode", d.postcode], ["Service", d.service], ["Page", pageHost]].filter(([, v]) => v);
+  const rows = [["Name", d.name], ["Phone", d.phone], ["Email", d.email], ["Postcode", d.postcode], ["Service", d.service], ["Page", pageHost], ["Found us", d.found_via]].filter(([, v]) => v);
   const html = `<div style="font-family:Arial,sans-serif;font-size:15px;color:#0B1B3A"><h2 style="margin:0 0 12px">New enquiry: ${esc(d.service)}</h2>` +
     `<table cellpadding="6" style="border-collapse:collapse">${rows.map(([k, v]) => `<tr><td style="color:#52607a;vertical-align:top">${k}</td><td><b>${esc(v)}</b></td></tr>`).join("")}</table>` +
     `<p style="margin:16px 0 4px;color:#52607a">Message</p><div style="white-space:pre-wrap;border-left:3px solid #FF6A1A;padding-left:12px">${esc(d.message)}</div></div>`;
@@ -58,7 +58,7 @@ async function sendToPortal(env, d) {
   try {
     await fetch(new URL("/api/leads/intake", env.PORTAL_URL), {
       method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${env.LEADS_SECRET}` },
-      body: JSON.stringify({ name: d.name, email: d.email, phone: d.phone, postcode: d.postcode, service: d.service, message: d.message, site: d.site }),
+      body: JSON.stringify({ name: d.name, email: d.email, phone: d.phone, postcode: d.postcode, service: d.service, message: d.message, site: d.site, found_via: d.found_via }),
       signal: AbortSignal.timeout(4000),
     });
   } catch { console.error("enquiry: could not reach the portal (the email still goes out)"); }

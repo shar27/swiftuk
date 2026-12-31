@@ -111,3 +111,10 @@ test("paste a lead: the AI fills the fields, nothing is saved by that call", asy
   assert.equal((await call("GET", "/api/leads")).data.leads.length, before);
   assert.equal((await call("POST", "/api/assist/lead", { text: "hi" })).status, 502);
 });
+
+test("how a visitor found us is saved from the website form", async () => {
+  const r = await raw("POST", "/api/leads/intake", { name: "Sam", email: "sam@example.com", message: "Leaking tap", found_via: "Google ad · first page: /" }, S);
+  const { id } = await r.json();
+  const { data } = await call("GET", "/api/leads?q=Leaking+tap");
+  assert.equal(data.leads.find((l) => l.id === id).found_via, "Google ad · first page: /");
+});

@@ -62,7 +62,7 @@ const cleanMessages = (m) => {
 };
 
 /** One chat turn. Returns { reply, saved } and, when the visitor has given us everything, saves a lead. */
-export async function turn({ messages, ip }, notify) {
+export async function turn({ messages, ip, found_via }, notify) {
   const msgs = cleanMessages(messages);
   if (!msgs.length || msgs[msgs.length - 1].role !== "user") return { status: 400, body: { ok: false } };
   if (!allowed(ip || "?")) return { status: 429, body: { ok: false, reply: "We're getting a lot of chats right now. Please call us on 0333 360 6113 or use the quote form and we'll come back to you." } };
@@ -76,7 +76,7 @@ export async function turn({ messages, ip }, notify) {
   const phoneOk = phone.replace(/\D/g, "").length >= 9;
   if (out.send_lead === true && String(l.name || "").trim() && (email || phoneOk) && String(l.postcode || "").trim() && (String(l.service || "").trim() || String(l.message || "").trim())) {
     const transcript = msgs.filter((x) => x.role === "user").map((x) => x.content).join("\n").slice(0, 3000);
-    const r = leads.create({ source: "website", name: l.name, email, phone: phoneOk ? phone : "", address: `Postcode/town: ${l.postcode}`, service: l.service, message: `${l.message || ""}\n\n(Via website chat. Visitor said:\n${transcript})`.trim(), note: "From the website chat assistant" }, () => { throw new Error("invalid"); }, { dedupe: true });
+    const r = leads.create({ source: "website", name: l.name, email, phone: phoneOk ? phone : "", address: `Postcode/town: ${l.postcode}`, service: l.service, message: `${l.message || ""}\n\n(Via website chat. Visitor said:\n${transcript})`.trim(), note: "From the website chat assistant", found_via }, () => { throw new Error("invalid"); }, { dedupe: true });
     if (!r.duplicate) notify?.("lead_created", leads.get(r.id));
     saved = true;
   }

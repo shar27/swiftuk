@@ -16,7 +16,7 @@ export async function onRequestPost({ request, env }) {
     const r = await fetch(new URL("/api/public/chat", env.PORTAL_URL), {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${env.LEADS_SECRET}`, "X-Visitor-IP": request.headers.get("CF-Connecting-IP") || "" },
-      body: JSON.stringify({ messages: b.messages.slice(-14) }), signal: AbortSignal.timeout(25_000),
+      body: JSON.stringify({ messages: b.messages.slice(-14), found_via: String(b.found_via || "").slice(0, 300) }), signal: AbortSignal.timeout(25_000),
     });
     return json(r.status === 200 || r.status === 429 || r.status === 503 ? r.status : 502, await r.json().catch(() => ({ ok: false })));
   } catch { return json(503, { ok: false, reply: "Sorry, the chat isn't available just now. Please call us on 0333 360 6113 or use the quote form." }); }

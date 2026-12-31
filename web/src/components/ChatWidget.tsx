@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { PHONE } from "../content";
+import { foundVia } from "../attribution";
 
 interface Msg { role: "user" | "assistant"; content: string }
 const HELLO: Msg = { role: "assistant", content: "Hi, I'm the Property Inspections UK assistant (an AI). I can answer questions about our inspection reports and repairs, or take your details so the team can send a free quote. What can I help with?" };
@@ -26,7 +27,7 @@ export function ChatWidget() {
     const next = [...msgs, { role: "user" as const, content: t }];
     setMsgs(next); setText(""); setBusy(true);
     try {
-      const r = await fetch("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ messages: next.slice(1) }) });
+      const r = await fetch("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ messages: next.slice(1), found_via: foundVia() }) });
       const j = await r.json().catch(() => ({}));
       setMsgs([...next, { role: "assistant", content: j.reply || `Sorry, something went wrong. Please call us on ${PHONE}.` }]);
       if (j.saved) setDone(true);

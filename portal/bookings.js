@@ -138,7 +138,7 @@ export async function create(body, fail) {
       fail(paid.declined ? "Your card was declined. No money has been taken." : "We couldn’t confirm the payment. Please try again, or call us before paying another way.", paid.declined ? 402 : 502);
     }
     db.prepare("UPDATE bookings SET status = 'active', payment_id = ? WHERE id = ?").run(paid.id, b.id);
-    await afterPayment({ ...b, status: "active", payment_id: paid.id }, fail);
+    await afterPayment({ ...b, status: "active", payment_id: paid.id }, fail, body.found_via);
     return { ok: true, reference: reference(b) };
   } finally {
     running.delete(key);
@@ -146,7 +146,7 @@ export async function create(body, fail) {
 }
 
 // The money has been taken, so nothing here may make the booking look failed.
-async function afterPayment(b, fail) {
+async function afterPayment(b, fail, foundVia) {
   try {
     const inv = invoiceFor(b, b.first_date, fail);
     acc.recordPayment(inv.id, { amount_pence: PRICE_PENCE, method: `Square ${b.payment_id}` }, fail);
@@ -160,7 +160,7 @@ async function afterPayment(b, fail) {
   }
   try {
     // Shows up in Leads, behind the portal login. Lock box codes stay here and are never emailed.
-    const r = leads.create({ source: "website", name: b.name, email: b.email, phone: b.phone, address: `${b.address}, ${b.postcode}`, service: SERVICE,
+    const r = leads.create({ source: "website", name: b.name, email: b.email, phone: b.phone, address: `${b.address}, ${b.postcode}`, service: SERVICE, found_via: foundVia,
       message: summary(b).join("\n") + (b.key_details ? `\nKey details: ${b.key_details}` : ""), note: `Paid booking ${reference(b)}${b.site ? ` via ${b.site}` : ""}` }, fail);
     const lead = leads.get(r.id);
     notify("lead_created", { ...lead, message: summary(b).join("\n") });

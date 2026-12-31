@@ -40,6 +40,7 @@ CREATE TABLE IF NOT EXISTS outreach_emails (
   const add = (name, ddl) => { if (!have.has(name)) db.exec(`ALTER TABLE leads ADD COLUMN ${name} ${ddl}`); };
   add("company", "TEXT NOT NULL DEFAULT ''");
   add("website", "TEXT NOT NULL DEFAULT ''");
+  add("found_via", "TEXT NOT NULL DEFAULT ''");             // how a website visitor found us (ad, search, link)
   add("kind", "TEXT NOT NULL DEFAULT 'inbound'");               // inbound | outreach
   add("o_state", "TEXT NOT NULL DEFAULT 'none'");               // none | drafted | active | replied | stopped | unsubscribed | bounced
   add("o_step", "INTEGER NOT NULL DEFAULT 0");                  // emails sent so far
@@ -73,6 +74,7 @@ function clean(b, fail, partial) {
   if (has("service")) out.service = line(b.service, 120);
   if (has("message")) out.message = text(b.message, 4000);
   if (has("note")) out.note = text(b.note, 2000);
+  if (has("found_via")) out.found_via = line(b.found_via, 300);
   if (has("company")) out.company = line(b.company, 160);
   if (has("website")) { const v = line(b.website, 200); if (v && !/^https?:\/\/[^\s]+\.[^\s]+$/i.test(v) && !/^[\w.-]+\.[a-z]{2,}(\/\S*)?$/i.test(v)) fail("That website address looks wrong"); out.website = v; }
   if ("kind" in b) { if (!["inbound", "outreach"].includes(b.kind)) fail("Unknown kind"); out.kind = b.kind; }
@@ -104,8 +106,8 @@ export function create(b, fail, { dedupe = false } = {}) {
     const dup = db.prepare("SELECT id FROM leads WHERE message = ? AND email = ? AND created_at > datetime('now', '-1 day')").get(f.message, f.email || "");
     if (dup) return { id: Number(dup.id), duplicate: true };
   }
-  const r = db.prepare("INSERT INTO leads (status, source, name, email, phone, address, service, message, value_pence, follow_up, note, company, website, kind) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
-    .run(f.status || (f.kind === "outreach" ? "lead" : "warm"), f.source || "other", f.name || "", f.email || "", f.phone || "", f.address || "", f.service || "", f.message || "", f.value_pence || 0, f.follow_up || "", f.note || "", f.company || "", f.website || "", f.kind || "inbound");
+  const r = db.prepare("INSERT INTO leads (status, source, name, email, phone, address, service, message, value_pence, follow_up, note, company, website, kind, found_via) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
+    .run(f.status || (f.kind === "outreach" ? "lead" : "warm"), f.source || "other", f.name || "", f.email || "", f.phone || "", f.address || "", f.service || "", f.message || "", f.value_pence || 0, f.follow_up || "", f.note || "", f.company || "", f.website || "", f.kind || "inbound", f.found_via || "");
   return { id: Number(r.lastInsertRowid), duplicate: false };
 }
 export function update(id, b, fail) {

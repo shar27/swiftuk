@@ -53,7 +53,7 @@ export default function LeadsPage() {
             <tbody>{data.leads.map((l) => (
               <tr key={l.id}>
                 <td><button className="linkbtn" onClick={() => setOpen(l.id)}><b>{title(l)}</b></button><div className="sub">{[l.company && l.name, l.service].filter(Boolean).join(" · ") || l.email}</div></td>
-                <td>{kind === "outreach" ? <span className={`chip ${l.o_state === "replied" ? "ok" : l.o_state === "unsubscribed" || l.o_state === "bounced" ? "late" : ""}`}>{O_LABEL[l.o_state]}{l.o_state === "active" ? ` (${l.o_step}/3)` : ""}</span> : SOURCE_LABEL[l.source]}</td>
+                <td>{kind === "outreach" ? <span className={`chip ${l.o_state === "replied" ? "ok" : l.o_state === "unsubscribed" || l.o_state === "bounced" ? "late" : ""}`}>{O_LABEL[l.o_state]}{l.o_state === "active" ? ` (${l.o_step}/3)` : ""}</span> : <>{SOURCE_LABEL[l.source]}{l.found_via && <div className="sub">{l.found_via.split(" · ")[0]}</div>}</>}</td>
                 <td><span className={`chip ${l.status === "customer" ? "ok" : l.status === "warm" || l.status === "awaiting_quote" || l.status === "qualified" ? "high" : l.status === "lost" ? "low" : ""}`}>{STATUS_LABEL[l.status]}</span></td>
                 <td>{kind === "outreach" ? (l.o_next ? when(l.o_next) : "") : (l.follow_up ? fmtDate(l.follow_up) : "")}</td>
                 <td>{when(l.created_at)}</td>
@@ -162,6 +162,7 @@ function LeadDialog({ id, ost, onClose }: { id: number; ost: OutreachStatus | nu
           {l.address && <><dt>Where</dt><dd>{l.address}</dd></>}
           {l.service && <><dt>Needs</dt><dd>{l.service}</dd></>}
           <dt>Source</dt><dd>{SOURCE_LABEL[l.source]}{l.value_pence ? ` · worth about ${money(l.value_pence)}` : ""}</dd>
+          {l.found_via && <><dt>Found us</dt><dd>{l.found_via}</dd></>}
         </dl>
         {l.message && <><h3>Their message</h3><p style={{ whiteSpace: "pre-wrap" }}>{l.message}</p></>}
         <Field id="d-note" label="Your notes"><textarea id="d-note" rows={3} defaultValue={l.note} onBlur={(e) => e.target.value !== l.note && patch({ note: e.target.value })} /></Field>

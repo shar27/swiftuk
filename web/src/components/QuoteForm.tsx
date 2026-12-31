@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router";
 import { SERVICE_OPTS } from "../content";
+import { foundVia } from "../attribution";
 
 interface QuoteFormProps {
   idp: string;
@@ -33,6 +34,7 @@ export function QuoteForm({
     if (data.website) return; // honeypot: bots fill it, people never see it
     delete data.website;
     data.subject = "Quote request — " + (data.user_enquiry || "general");
+    data.found_via = foundVia();
     setStatus("sending");
     try {
       const r = await fetch("/api/enquiry", {

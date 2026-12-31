@@ -2,6 +2,7 @@ import { StrictMode } from "react";
 import { createRoot, hydrateRoot } from "react-dom/client";
 import { BrowserRouter } from "react-router";
 import App from "./App";
+import "./attribution"; // notes how the visitor arrived, before they move around the site
 import "./style.css";
 
 const root = document.getElementById("root")!;

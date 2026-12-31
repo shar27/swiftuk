@@ -360,7 +360,7 @@ route("POST", "/api/leads/intake", (req, res, _m, b) => {
   const ok = secret.length >= 16 && given.length === secret.length && crypto.timingSafeEqual(Buffer.from(given), Buffer.from(secret));
   if (!secret) fail("Not found", 404);
   if (!ok) fail("Not allowed", 401);
-  const r = leads.create({ source: "website", name: b.name, email: b.email, phone: b.phone, address: b.postcode ? `Postcode ${b.postcode}` : b.address, service: b.service, message: b.message,
+  const r = leads.create({ source: "website", name: b.name, email: b.email, phone: b.phone, address: b.postcode ? `Postcode ${b.postcode}` : b.address, service: b.service, message: b.message, found_via: b.found_via,
     note: /^[\w.-]{3,100}$/.test(String(b.site || "")) ? `Via ${b.site}` : "" }, fail, { dedupe: true }); // which of our websites it came from
   if (!r.duplicate) notify("lead_created", leads.get(r.id));
   json(res, 200, { ok: true, id: r.id, duplicate: r.duplicate });
@@ -397,7 +397,7 @@ route("POST", "/api/public/invoices/([A-Za-z0-9_-]{20,64})/pay", async (req, res
 route("POST", "/api/public/chat", async (req, res, _m, b) => {
   if (!chat.enabled()) fail("Not found", 404);
   if (!chat.secretOk(req.headers.authorization)) fail("Not allowed", 401);
-  const r = await chat.turn({ messages: b?.messages, ip: String(req.headers["x-visitor-ip"] || "").slice(0, 64) }, notify);
+  const r = await chat.turn({ messages: b?.messages, found_via: b?.found_via, ip: String(req.headers["x-visitor-ip"] || "").slice(0, 64) }, notify);
   json(res, r.status, r.body);
 }, { open: true, limit: 12_000 });
 route("GET", "/api/outreach", (req, res) => json(res, 200, outreach.status()));
