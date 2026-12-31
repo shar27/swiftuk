@@ -48,22 +48,22 @@ label{display:block;font-size:.8rem;font-weight:600;margin:0 0 .25rem;color:#2A3
 .page.wideboard{max-width:none}
 
 /* board */
-.board{display:flex;gap:1rem;overflow-x:auto;overscroll-behavior-x:contain;padding:.3rem .2rem 1rem;align-items:flex-start;scroll-snap-type:x proximity}
-.col{flex:0 0 288px;scroll-snap-align:start;display:flex;flex-direction:column;background:rgba(255,255,255,.55);border:1px solid var(--line);border-radius:16px;--dot:#8A96B3}
+.board{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:.6rem;padding:.3rem .2rem 1rem;align-items:start}
+.col{min-width:0;display:flex;flex-direction:column;background:rgba(255,255,255,.55);border:1px solid var(--line);border-radius:16px;--dot:#8A96B3}
 .col.s-new{--dot:#1D3A78}.col.s-quoted{--dot:#7C5CE0}.col.s-booked{--dot:#0E8F8F}.col.s-in_progress{--dot:#FF6A1A}.col.s-done{--dot:#2E9E5B}
-.col h2{margin:0;padding:.85rem 1rem .6rem;font-size:.78rem;text-transform:uppercase;letter-spacing:.09em;color:#2A3550;display:flex;align-items:center;gap:.5rem}
-.col h2::before{content:"";width:9px;height:9px;border-radius:50%;background:var(--dot)}
+.col h2{margin:0;padding:.7rem .6rem .5rem;font-size:.72rem;text-transform:uppercase;letter-spacing:.05em;color:#2A3550;display:flex;align-items:center;gap:.35rem}
+.col h2::before{content:"";flex:none;width:9px;height:9px;border-radius:50%;background:var(--dot)}
 .col h2 span{margin-left:auto;background:#fff;border:1px solid var(--line);border-radius:999px;padding:0 .6rem;font-size:.75rem;min-width:26px;text-align:center}
-.cards{overscroll-behavior:contain;padding:.2rem .6rem .7rem;min-height:70px;display:flex;flex-direction:column;gap:.6rem;transition:background-color .15s ease-out}
+.cards{overscroll-behavior:contain;padding:.2rem .4rem .5rem;min-height:70px;display:flex;flex-direction:column;gap:.45rem;transition:background-color .15s ease-out}
 .cards.over{background:rgba(29,58,120,.08);border-radius:12px}
-.job{display:block;background:#fff;border:1px solid var(--line);border-radius:12px;padding:.8rem .9rem;cursor:grab;box-shadow:var(--shadow);text-align:left;width:100%;transition:translate .18s ease-out,box-shadow .18s ease-out,border-color .18s ease-out}
+.job{display:block;background:#fff;border:1px solid var(--line);border-radius:10px;padding:.55rem .6rem;min-width:0;overflow-wrap:anywhere;cursor:grab;box-shadow:var(--shadow);text-align:left;width:100%;transition:translate .18s ease-out,box-shadow .18s ease-out,border-color .18s ease-out}
 .job.dragging{opacity:.4}
-.job b{display:block;line-height:1.3;font-size:.95rem;color:var(--green)}
-.job .sub{display:flex;align-items:center;gap:.5rem;color:var(--muted);font-size:.83rem;margin-top:.4rem}
+.job b{display:block;line-height:1.3;font-size:.84rem;color:var(--green)}
+.job .sub{display:flex;align-items:center;gap:.4rem;color:var(--muted);font-size:.76rem;margin-top:.3rem}
 .job .sub span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .av{flex:none;width:22px;height:22px;border-radius:50%;background:var(--tint);color:var(--green2);display:grid;place-items:center;font-style:normal;font-size:.62rem;font-weight:800}
-.meta{display:flex;gap:.4rem;flex-wrap:wrap;margin-top:.6rem;font-size:.74rem}
-.chip{border-radius:999px;padding:.1rem .6rem;background:var(--tint);color:var(--green2);font-weight:700}
+.meta{display:flex;gap:.25rem;flex-wrap:wrap;margin-top:.4rem;font-size:.68rem}
+.chip{border-radius:999px;padding:.05rem .45rem;background:var(--tint);color:var(--green2);font-weight:700}
 .chip.high{background:#FFE9C2;color:#7a4a00}.chip.urgent{background:#FADBD8;color:var(--red)}.chip.low{background:#EEF0F4;color:#555}
 .chip.late{background:#FADBD8;color:var(--red)}.chip.ok{background:#D8F0DF;color:#1c5a2e}
 .empty{color:var(--muted);font-size:.85rem;text-align:center;padding:1.1rem .6rem;border:1.5px dashed var(--line);border-radius:12px}
@@ -78,7 +78,7 @@ label{display:block;font-size:.8rem;font-weight:600;margin:0 0 .25rem;color:#2A3
   .sidenav a[aria-current=page]{box-shadow:inset 0 -3px 0 var(--amber)}
   .side-foot{margin:0 0 0 auto;flex-direction:row;border:0;padding:0;align-items:center}.who{padding:.2rem}.who span{display:none}
   .top{padding:1.1rem 1rem .4rem}.page{padding:.6rem 1rem 4rem}.banner{padding:.55rem 1rem}
-  .col{flex-basis:84vw}.search input{width:100%}.search{flex:1 1 180px}
+  .search input{width:100%}.search{flex:1 1 180px}
 }
 
 /* dialog */
